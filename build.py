@@ -45,7 +45,6 @@ MAX_HIGHLIGHT = 150_000    # bigger text files are rendered without syntax colou
 MAX_DIFF_FILE = 1500       # diff lines per file before collapsing
 MAX_DIFF_TOTAL = 5000      # diff lines per commit before truncating
 MAX_TAGS = 100_000         # effectively every tag gets its own page
-MAX_TAG_FILES = int(os.environ.get("MIRROR_TAG_FILES") or 20)   # newest tags whose files can be browsed
 MAX_FILES = 4000           # blob pages per branch
 MAX_BRANCHES = int(os.environ.get("MIRROR_BRANCHES") or 10)   # browsable non-default branches per repo
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
@@ -91,6 +90,11 @@ def retry(fn, tries=3, delay=3):
 
 
 GITENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C.UTF-8"}
+
+
+def git_ok(repo, *args):
+    """True when the git command exits successfully (for yes/no questions)."""
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True).returncode == 0
 
 
 def git(bare, *args, check=True, timeout=300):
@@ -781,6 +785,7 @@ def fetch_releases(name):
     try:
         data = retry(lambda: api(f"/repos/{USER}/{urllib.parse.quote(name)}/releases?per_page=30"))
         rels = [{"tag": r["tag_name"], "name": r.get("name") or r["tag_name"], "body": r.get("body") or "",
+                 "author": (r.get("author") or {}).get("login") or "",
                  "pre": bool(r.get("prerelease")), "date": r.get("published_at") or "", "url": r.get("html_url") or "",
                  "zip": r.get("zipball_url") and f"https://github.com/{USER}/{q(name)}/archive/refs/tags/{q(r['tag_name'])}",
                  "assets": [{"name": a["name"], "size": a.get("size", 0), "count": a.get("download_count", 0),
@@ -796,7 +801,20 @@ def fetch_releases(name):
         return []
 
 
-def releases_html(rels, name, branch, tree_files, tree_dirs, only=None):
+def source_rows(base):
+    return [f'<div class="rr"><a class="rn2" href="{esc(base + ext)}" rel="noopener">{icon("code")}<span>Source code ({ext[1:]})</span></a><span class="fm"></span></div>'
+            for ext in (".zip", ".tar.gz")]
+
+
+def release_card(title, badge, byline, meta, url, notes, rows, count, anchor="", href=""):
+    heading = f'<a href="{href}">{esc(title)}</a>' if href else esc(title)
+    return (f'<section class="release card"{anchor}><header><b>{heading}</b>{badge}'
+            f'<a class="btn sm" href="{esc(url)}" rel="noopener">GitHub{icon("ext", "xs")}</a></header>'
+            f'<div class="relmeta">{byline}</div><div class="relmeta">{meta}</div>{notes}'
+            f'<div class="assets"><h4>Assets <span class="badge">{count}</span></h4>{"".join(rows)}</div></section>')
+
+
+def releases_html(rels, name, branch, tree_files, tree_dirs, tags, only=None):
     latest = next((r for r in rels if not r["pre"]), None)
     out = []
     for r in rels:
@@ -806,14 +824,15 @@ def releases_html(rels, name, branch, tree_files, tree_dirs, only=None):
         when = ""
         if r["date"]:
             when = timetag(int(datetime.fromisoformat(r["date"].replace("Z", "+00:00")).timestamp()))
+        who = f'{avatar(r["author"])}<b>{esc(r["author"])}</b>' if r.get("author") else ""
         rows = [f'<div class="rr"><a class="rn2" href="{esc(a["url"])}" rel="noopener">{icon("download")}<span>{esc(a["name"])}</span></a>'
                 f'<span class="fm">{human_size(a["size"])}</span><span class="ft">{plural(a["count"], "download")}</span></div>' for a in r["assets"]]
         if r["zip"]:
-            for ext, label in ((".zip", "Source code (zip)"), (".tar.gz", "Source code (tar.gz)")):
-                rows.append(f'<div class="rr"><a class="rn2" href="{esc(r["zip"] + ext)}" rel="noopener">{icon("code")}<span>{label}</span></a><span class="fm"></span></div>')
+            rows += source_rows(r["zip"])
         notes = f'<div class="md">{render_markdown(r["body"], name, branch, "", tree_files, tree_dirs, numbers={})}</div>' if r["body"].strip() else ""
-        out.append(f'<section class="release card" id="rel-{esc(r["tag"])}"><header>{icon("tag")}<b>{esc(r["name"])}</b>{badge}<span class="mu">{esc(r["tag"])} {when}</span>'
-                   f'<a class="btn sm" href="{esc(r["url"])}" rel="noopener">GitHub{icon("ext", "xs")}</a></header>{notes}<div class="assets">{"".join(rows)}</div></section>')
+        info = tags.get(r["tag"]) or {"href": "", "meta": f'<span class="relref">{icon("tag")}{esc(r["tag"])}</span>'}
+        out.append(release_card(r["name"], badge, f'{who}<span>released this {when}</span>', info["meta"], r["url"], notes, rows, len(rows),
+                                anchor=f' id="rel-{esc(r["tag"])}"', href="" if only else info["href"]))
     return "".join(out) or '<div class="ftable"><div class="empty">No releases yet.</div></div>'
 
 
@@ -1397,18 +1416,6 @@ def render_repo(meta, bare, out_dir):
         browsable.add(b["name"])
 
     tag_seg = lambda t: t.replace("/", "~")
-    tag_files = set()
-    for t in [t for t in tags if t["name"] in tag_commits][:MAX_TAG_FILES]:
-        history[t["name"]] = read_commits(bare, t["sha"])
-        detail_map[t["name"]] = [all_details.get(d["sha"], d) for d in read_details(bare, t["sha"])]
-        for d in detail_map[t["name"]]:
-            all_details.setdefault(d["sha"], d)
-            detail_shas.add(d["sha"])
-        boundaries |= {c["sha"] for c in history[t["name"]][0] if c["boundary"]}
-        seg = tag_seg(t["name"])
-        render_ref(t["name"], t["sha"], f"/{q(name)}/at/{q(seg)}", f"/{name}/at/{seg}", False)
-        tag_files.add(t["name"])
-
     # ---- commit pages
     render_discussions(meta, rh_default, branch, tree_files, tree_dirs)
 
@@ -1440,8 +1447,6 @@ def render_repo(meta, bare, out_dir):
         write(page_file(f"/{name}/commit/{sha[:10]}/"), layout(f"{d['subject']} · {USER}/{name}@{sha[:7]}", main, path=f"/{name}/commit/{sha[:10]}/", cls="p-commit"))
 
     # ---- branches & tags
-    released = {r["tag"] for r in releases}
-
     def ref_rows(items, kind):
         rows = []
         for r in items:
@@ -1457,33 +1462,38 @@ def render_repo(meta, bare, out_dir):
                         f'<a class="fm" href="{commit_href(r["sha"])}">{esc(r["subject"])}</a><span class="ft">{timetag(r["ts"]) if r["ts"] else ""}</span></div>')
         return "".join(rows) or '<div class="empty">Nothing here yet.</div>'
 
-    main = f'{rh("releases")}<div class="wrap"><div class="col"><h2 class="sec">Releases</h2>{releases_html(releases, name, branch, tree_files, tree_dirs)}</div></div>'
+    # every tag gets a page laid out like a GitHub release, whether or not one was published
+    tag_info = {}
+    for t in tags[:MAX_TAGS]:
+        d = tag_commits.get(t["name"])
+        bits = [f'<span class="relref">{icon("tag")}{esc(t["name"])}</span>']
+        if d:
+            bits.append(f'<a class="sha" href="{commit_href(d["sha"])}">{d["sha"][:7]}</a>')
+            if git_ok(bare, "merge-base", "--is-ancestor", d["sha"], head):
+                n = int(git(bare, "rev-list", "--count", f"{d['sha']}..{head}").strip())
+                if n:
+                    bits.append(f'<span>{plural(n, "commit")} to {esc(branch)} since this tag</span>')
+        tag_info[t["name"]] = {"href": f"/{q(name)}/tag/{q(tag_seg(t['name']))}/", "meta": "".join(bits)}
+
+    main = f'{rh("releases")}<div class="wrap"><div class="col"><h2 class="sec">Releases</h2>{releases_html(releases, name, branch, tree_files, tree_dirs, tag_info)}</div></div>'
     write(page_file(f"/{name}/releases/"), layout(f"Releases · {USER}/{name}", main, path=f"/{name}/releases/", cls="p-releases"))
 
+    published = {r["tag"] for r in releases}
     for t in tags[:MAX_TAGS]:
-        seg, d = tag_seg(t["name"]), tag_commits.get(t["name"])
-        message = git(bare, "for-each-ref", "--format=%(if:equals=tag)%(objecttype)%(then)%(contents:subject)%0a%0a%(contents:body)%(end)",
-                      f"refs/tags/{t['name']}", check=False).strip()
-        links = f'<a class="btn sm" href="{gh}/tree/{q(t["name"])}" rel="noopener">GitHub{icon("ext", "xs")}</a>'
-        if t["name"] in tag_files:
-            links = f'<a class="btn sm pri" href="/{q(name)}/at/{q(seg)}/">{icon("code")}Browse files</a> ' + links
-        links += "".join(f' <a class="btn sm" href="{gh}/archive/refs/tags/{q(t["name"])}{ext}" rel="noopener">{icon("download")}{ext[1:]}</a>' for ext in (".zip", ".tar.gz"))
-        head_box = (f'<div class="chead"><h2>{icon("tag")} {esc(t["name"])}</h2>{f"<pre class=cbody>{esc(message)}</pre>" if message else ""}'
-                    f'<div class="cmeta"><span>{timetag(t["ts"]) if t["ts"] else ""}</span>{links}</div></div>')
-        release = ""
-        if t["name"] in released:
-            release = releases_html(releases, name, branch, tree_files, tree_dirs, only=t["name"])
-        commit = ""
-        if d:
-            diff = ""
-            if d["sha"] not in boundaries:
-                changed = parse_diff(d["patch"])
-                diff = render_diff(changed[:100]) if changed else '<div class="notice">No file changes in this commit.</div>'
-            else:
-                diff = f'<div class="notice"><a href="{gh}/commit/{d["sha"]}" rel="noopener">View the changes on GitHub</a></div>'
-            commit = (f'<h2 class="sec">Tagged commit</h2><div class="chead"><h2><a href="/{q(name)}/commit/{d["sha"][:10]}/">{esc(d["subject"])}</a></h2>'
-                      f'<div class="cmeta">{avatar(d["author"])}<b>{esc(d["author"])}</b><span>committed {timetag(d["ts"])}</span><code class="sha">{d["sha"][:7]}</code></div></div>{diff}')
-        main = f'{rh_default("tags")}<div class="wrap"><div class="col">{head_box}{release}{commit}</div></div>'
+        seg, d, info = tag_seg(t["name"]), tag_commits.get(t["name"]), tag_info[t["name"]]
+        if t["name"] in published:
+            box = releases_html(releases, name, branch, tree_files, tree_dirs, tag_info, only=t["name"])
+        else:
+            message = git(bare, "for-each-ref", "--format=%(if:equals=tag)%(objecttype)%(then)%(contents:subject)%0a%0a%(contents:body)%(end)",
+                          f"refs/tags/{t['name']}", check=False).strip()
+            if not message and d:
+                message = f'{d["subject"]}\n\n{d["body"]}'.strip()
+            who = f'{avatar(d["author"])}<b>{esc(d["author"])}</b>' if d else ""
+            when = f'<span>tagged {timetag(t["ts"])}</span>' if t["ts"] else ""
+            notes = f'<pre class="cbody">{esc(message)}</pre>' if message else ""
+            box = release_card(t["name"], "", who + when, info["meta"], f"{gh}/tree/{q(t['name'])}", notes,
+                               source_rows(f"{gh}/archive/refs/tags/{q(t['name'])}"), 2)
+        main = f'{rh_default("tags")}<div class="wrap"><div class="col"><p class="back"><a href="/{q(name)}/tags/">All tags</a></p>{box}</div></div>'
         write(page_file(f"/{name}/tag/{seg}/"), layout(f"{t['name']} · {USER}/{name}", main, path=f"/{name}/tag/{seg}/"))
 
     for kind, label, items in (("b", "branches", branches), ("t", "tags", tags)):
@@ -1511,7 +1521,7 @@ def build_one(meta, prev_key):
         refs = git(bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags")
         meta = {**meta, "releases": fetch_releases(name), **fetch_extras(name), "discussions": fetch_discussions(meta)}
         sig = {"v": CFG["src"], "base": CFG["base"], "head": head, "refs": refs, "releases": meta["releases"], "discussions": meta["discussions"],
-               "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES, "tag_files": MAX_TAG_FILES,
+               "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES,
                "meta": {k: meta.get(k) for k in ("description", "stargazers_count", "forks_count", "topics", "homepage", "fork", "archived", "license", "default_branch")}}
         key = hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()
         if key == prev_key and os.path.isdir(cached) and os.path.exists(fcache):
@@ -1742,7 +1752,7 @@ def main():
             rel = os.path.relpath(dirpath, SITE).replace(os.sep, "/")
             rel = "" if rel == "." else rel
             top = rel.split("/")[0]
-            if rel.split("/")[1:2] in (["branch"], ["at"]):
+            if rel.split("/")[1:2] == ["branch"]:
                 continue
             if rel and "/blob/" in "/" + rel + "/" and len(urls) > 40000:
                 continue

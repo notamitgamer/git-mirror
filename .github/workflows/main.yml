@@ -82,7 +82,6 @@ jobs:
           MIRROR_BASE_URL: ${{ vars.MIRROR_BASE_URL }}
           MIRROR_REBUILD_NOTE: ${{ vars.MIRROR_REBUILD_NOTE || (github.repository == 'notamitgamer/git-mirror' && 'rebuilt every 30 minutes') || '' }}
           MIRROR_BRANCHES: ${{ vars.MIRROR_BRANCHES }}
-          MIRROR_TAG_FILES: ${{ vars.MIRROR_TAG_FILES }}
           MIRROR_THEME: ${{ vars.MIRROR_THEME }}
         run: python build.py
 
@@ -101,9 +100,8 @@ jobs:
       - name: Report site size
         run: |
           mb=$(du -sm --apparent-size site | cut -f1)
-          tags=$(du -scm --apparent-size site/*/at 2>/dev/null | tail -n1 | cut -f1)
-          echo "SITESIZE total=${mb}MB tag-file-browsing=${tags:-0}MB"
-          if [ "$mb" -gt 800 ]; then echo "::warning title=Site is large::${mb} MB of 1024. Lower the MIRROR_TAG_FILES or MIRROR_BRANCHES variable."; fi
+          echo "SITESIZE total=${mb}MB"
+          if [ "$mb" -gt 800 ]; then echo "::warning title=Site is large::${mb} MB of 1024. Lower the MIRROR_BRANCHES variable."; fi
 
       - name: Pack site
         run: tar --dereference --hard-dereference -cf "$RUNNER_TEMP/artifact.tar" -C site .

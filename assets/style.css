@@ -225,10 +225,16 @@ a.sha:hover { color: var(--ac); text-decoration: none; }
 /* releases */
 .release { margin-bottom: 16px; }
 .release > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.release > header b { font-size: 15px; } .release > header .mu { font-weight: 400; }
+.release > header b { font-size: 20px; overflow-wrap: anywhere; }
+.relmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 14px 0; font-size: 13px; color: var(--mu); }
+.relmeta:empty { display: none; }
+.relref { display: inline-flex; align-items: center; gap: 4px; }
+.release > .cbody { margin: 12px 14px; }
+.assets h4 { margin: 0; padding: 10px 14px; font-size: 14px; }
 .release > header .btn { margin-left: auto; }
 .assets { border-top: 1px solid var(--bd); }
 .card .assets .rr { flex-wrap: nowrap; } .card .assets .rn2 { flex: 1; max-width: none; } .card .assets .rr .fm { flex: none; order: 0; display: block; }
+.card .assets .rn2 span { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
 .md pre { position: relative; }
 .copybtn { position: absolute; top: 6px; right: 6px; font-size: 12px; border: 1px solid var(--bd); border-radius: var(--r); background: var(--bg3); color: var(--tx); padding: 2px 8px; cursor: pointer; opacity: .85; }

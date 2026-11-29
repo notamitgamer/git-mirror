@@ -103,7 +103,7 @@ def check(ok, what):
         failures.append(what)
 
 
-PAGES = ["", "~repos/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/at/v1/", "demo/at/v1/blob/app.py/", "demo/issues/",
+PAGES = ["", "~repos/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",
          "demo/issues/1/", "demo/branch/feat~x/", "demo/tree/.github/", LONG + "/"]
 
 with sync_playwright() as p:
@@ -149,7 +149,7 @@ with sync_playwright() as p:
         page.goto(URL + "demo/tags/")
         check(page.locator(".rr a.rn2").evaluate_all("a => a.length === 2 && a.every(x => x.pathname.includes('/demo/tag/'))"), f"{width}px every tag links to its own page")
         page.goto(URL + "demo/tag/release~2/")
-        check("second tag" in page.inner_text("#main") and page.locator("a:has-text('Browse files')").count() == 1, f"{width}px tag page has message and files")
+        check("second tag" in page.inner_text("#main") and page.locator(".assets a:has-text('Source code')").count() == 2, f"{width}px tag page has message and downloads")
         page.goto(URL + "demo/blob/app.py/")
         page.click("[data-wrap]")
         check(page.evaluate("document.querySelector('.codebox').scrollWidth <= document.querySelector('.codebox').clientWidth + 1"), f"{width}px line wrap")
