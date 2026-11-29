@@ -2,7 +2,9 @@
 """Build a mirror from made-up data (no network) and check it in a real browser. Exit code 1 on any failure."""
 import functools
 import http.server
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -93,12 +95,6 @@ class Server(http.server.ThreadingHTTPServer):
         pass   # the browser dropping a prefetch is not a failure
 
 
-server = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=SITE))
-threading.Thread(target=server.serve_forever, daemon=True).start()
-URL = f"http://127.0.0.1:{server.server_port}/git-mirror/"
-
-from playwright.sync_api import sync_playwright  # noqa: E402
-
 failures = []
 
 
@@ -106,6 +102,23 @@ def check(ok, what):
     print(("ok    " if ok else "FAIL  ") + what)
     if not ok:
         failures.append(what)
+
+
+for rel in ("", "demo/", "demo/tag/v1/", "demo/blob/app.py/", "demo/issues/1/"):
+    page_src = open(os.path.join(WORK, "site", rel, "index.html"), encoding="utf-8").read()
+    found = re.search(r'<script id="discord:component-embed" type="application/json">(.*?)</script>', page_src, re.S)
+    parts = json.loads(found.group(1))["component"]["components"] if found else []
+    buttons = parts[-1]["components"] if parts else []
+    check(bool(found) and len(found.group(1).encode()) <= 3000 and 1 <= len(buttons) <= 5
+          and all(x["style"] == 5 and x["url"].startswith("https://") for x in buttons), f"Discord preview with link buttons: /{rel}")
+
+
+server = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=SITE))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{server.server_port}/git-mirror/"
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+
 
 
 PAGES = ["", "~repos/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",

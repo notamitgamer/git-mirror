@@ -524,15 +524,67 @@ def theme_options(themes):
         f'<optgroup label="{esc(g)}">{"".join(o)}</optgroup>' for g, o in groups.items())
 
 
-def layout(title, main, *, path="/", desc="", cls="", noindex=False):
+def github_link(path):
+    """The GitHub page that corresponds to a page of the mirror."""
+    parts = path.strip("/").split("/")
+    if not parts[0] or parts[0] in ("~repos", "404.html"):
+        return f"https://github.com/{q(USER)}" + ("?tab=repositories" if parts[0] == "~repos" else "")
+    url, rest, ref = f"https://github.com/{q(USER)}/{q(parts[0])}", parts[1:], "HEAD"
+    if len(rest) > 1 and rest[0] == "branch":
+        ref, rest = q(rest[1].replace("~", "/")), rest[2:]
+        if not rest:
+            return f"{url}/tree/{ref}"
+    if not rest:
+        return url
+    kind, tail = rest[0], q("/".join(rest[1:]))
+    if kind in ("tree", "blob"):
+        return f"{url}/{kind}/{ref}/{tail}"
+    if kind == "commits":
+        return f"{url}/commits/{ref}"
+    if kind == "tag":
+        return f"{url}/releases/tag/{q('/'.join(rest[1:]).replace('~', '/'))}"
+    if kind == "pulls" and tail:
+        return f"{url}/pull/{tail}"
+    return f"{url}/{kind}" + (f"/{tail}" if tail else "")
+
+
+def discord_embed(title, desc, url, image, buttons):
+    """Discord's component embed: a link preview with buttons, no bot needed.
+    https://docs.discord.com/developers/link-previews/component-embeds"""
+    md = lambda t: re.sub(r"([\\`*_~|>\[\]()#<@])", r"\\\1", " ".join(str(t).split()))
+    row, seen = [], set()
+    for label, href in buttons:
+        if href and href not in seen and len(href) <= 512 and len(row) < 5:
+            seen.add(href)
+            row.append({"type": 2, "style": 5, "label": label if len(label) <= 40 else label[:39] + "…", "url": href})
+    short = desc if len(desc) <= 220 else desc[:219] + "…"
+    text = {"type": 10, "content": f"### {md(title[:150])}\n{md(short)}"}
+    gallery = [{"type": 12, "items": [{"media": {"url": image}}]}] if image else []
+    # Discord rejects anything over 3000 bytes: shed the optional parts first
+    for parts, keep in ((gallery, 5), (gallery, 2), ([], 2)):
+        data = {"component": {"type": 17, "components": [text, *parts, {"type": 1, "components": row[:keep]}]}}
+        out = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        if len(out.encode()) <= 3000:
+            return f'<script id="discord:component-embed" type="application/json">{out}</script>'
+    return ""
+
+
+def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=()):
     base, v = CFG["base"], CFG["v"]
     full_title = esc(title)
-    desc = esc(desc or f"Static mirror of {USER}'s public repositories")
+    plain_desc = desc or f"Static mirror of {USER}'s public repositories"
+    desc = esc(plain_desc)
     repo = path.strip("/").split("/")[0]
     if repo and repo not in ("~repos", "404.html"):   # GitHub's own preview card: repo name, description and stats
         og, card = f"https://opengraph.githubassets.com/1/{q(USER)}/{q(repo)}", "summary_large_image"
     else:
         og, card = f"{base}/icon-512.png", "summary"
+    embed = ""
+    if path != "/404.html":
+        page_url = base + q(path)
+        first = ("Repositories", base + "/~repos/") if path == "/" else ("Open", page_url)
+        embed = discord_embed(title, plain_desc, page_url, og if card == "summary_large_image" else "",
+                              [first, *buttons, ("GitHub", github_link(path))])
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -556,6 +608,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False):
 <meta property="og:url" content="{esc(base + q(path))}">
 <meta property="og:image" content="{esc(og)}">
 <meta name="twitter:card" content="{card}">
+{embed}
 <link rel="alternate" type="application/atom+xml" title="Commits and releases" href="/feed.xml">
 <link rel="stylesheet" href="/style.css?v={v}">
 <script src="/app.js?v={v}" defer></script>
@@ -1123,6 +1176,16 @@ def file_icon(name):
     return icon("file")
 
 
+def repo_buttons(meta, counts):
+    out = []
+    if counts.get("releases"):
+        out.append(("Releases", f'{CFG["base"]}/{q(meta["name"])}/releases/'))
+    home = meta.get("homepage") or ""
+    if home:
+        out.append(("Website", home if re.match(r"https?://", home) else "https://" + home))
+    return out
+
+
 def render_repo(meta, bare, out_dir):
     name = meta["name"]
     try:
@@ -1297,7 +1360,8 @@ def render_repo(meta, bare, out_dir):
                         f'<span>{icon("file")}<b>{human_size(total_size)}</b></span></div>')
             main = f'{rh("code")}<div class="wrap cols"><div class="col">{meta_bar}{toolbar()}{listing("")}{readme}</div>{side}</div>'
             write(page_file(f"{raw_root}/"), layout(f"{USER}/{name}" + (f": {meta['description']}" if meta.get("description") else ""),
-                                                main, path=f"{raw_root}/", desc=meta.get("description") or "", cls="p-repo", noindex=not is_default))
+                                                main, path=f"{raw_root}/", desc=meta.get("description") or "", cls="p-repo", noindex=not is_default,
+                                                buttons=repo_buttons(meta, counts)))
 
             # ---- tree pages
             for d in sorted(tree_dirs):
@@ -1494,7 +1558,12 @@ def render_repo(meta, bare, out_dir):
             box = release_card(t["name"], "", who + when, info["meta"], f"{gh}/tree/{q(t['name'])}", notes,
                                source_rows(f"{gh}/archive/refs/tags/{q(t['name'])}"), 2)
         main = f'{rh_default("tags")}<div class="wrap"><div class="col"><p class="back"><a href="/{q(name)}/tags/">All tags</a></p>{box}</div></div>'
-        write(page_file(f"/{name}/tag/{seg}/"), layout(f"{t['name']} · {USER}/{name}", main, path=f"/{name}/tag/{seg}/"))
+        rel = next((r for r in releases if r["tag"] == t["name"]), None)
+        downloads = [(a["name"], a["url"]) for a in (rel or {}).get("assets", [])[:1]]
+        downloads.append(("Source (zip)", f"{gh}/archive/refs/tags/{q(t['name'])}.zip"))
+        about = " ".join(re.sub(r"[#*_`>\[\]]+", "", rel["body"]).split())[:200] if rel else ""
+        write(page_file(f"/{name}/tag/{seg}/"), layout(f"{rel['name'] if rel else t['name']} · {USER}/{name}", main, path=f"/{name}/tag/{seg}/",
+                                                       desc=about or f"Tag {t['name']} of {USER}/{name}", buttons=downloads))
 
     for kind, label, items in (("b", "branches", branches), ("t", "tags", tags)):
         main = f'{rh(label)}<div class="wrap"><div class="col"><h2 class="sec">{label.capitalize()}</h2><div class="ftable refs">{ref_rows(items, kind)}</div></div></div>'
