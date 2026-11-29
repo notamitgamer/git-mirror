@@ -249,8 +249,11 @@ a.sha:hover { color: var(--ac); text-decoration: none; }
 .ifilter { margin: 14px 0 0; }
 .clone.branches { margin-left: 0; } .clone.branches .pop { left: 0; right: auto; max-height: 60vh; overflow: auto; }
 .clone.branches[open] summary { background: var(--bg3); }
-.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.pin { padding: 12px 14px; } .pin p { margin: 4px 0 8px; font-size: 13px; }
+.pins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 620px) { .pins { grid-template-columns: minmax(0, 1fr); } }
+.pin { display: flex; flex-direction: column; min-width: 0; padding: 12px 14px; overflow-wrap: anywhere; }
+.pin p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 4px 0 10px; font-size: 13px; }
+.pin .pbits { margin-top: auto; }
 .fn .i.f-img { color: var(--purple); } .fn .i.f-doc { color: var(--info); } .fn .i.f-cfg { color: var(--warn); }
 .fn .i.f-zip { color: var(--bad); } .fn .i.f-code { color: var(--ok); }
 .offline { position: fixed; left: 12px; right: 64px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 46; max-width: 420px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: var(--r); background: var(--bg2); font-size: 13px; }
