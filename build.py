@@ -1778,8 +1778,10 @@ def home_page(repos, profile, built_at, extras=None, commits=()):
         for b in dict.fromkeys(x for x in links if x):
             b = b if b.startswith("http") else "https://" + b
             bits.append(f'<a href="{esc(b)}" rel="noopener">{icon("link")}{esc(re.sub(r"^https?://(www[.])?", "", b).rstrip("/"))}</a>')
+        total = profile.get("public_repos", 0)   # GitHub's count includes the repositories left out here
+        repo_count = f"{len(repos)} mirrored · {total} on GitHub" if total > len(repos) else f"{len(repos)} public repos"
         stats = (f'<span>{profile.get("followers", 0)} followers</span><span>{profile.get("following", 0)} following</span>'
-                 f'<span>{profile.get("public_repos", 0)} public repos</span>')
+                 f'<span>{repo_count}</span>')
         orgs = "".join(f'<a href="https://github.com/{esc(o["login"])}" rel="noopener" title="{esc(o["login"])}"><img src="{esc(o["avatar_url"])}&s=64" alt="{esc(o["login"])}" width="32" height="32" loading="lazy"></a>'
                        for o in extras.get("orgs", []))
         prof = (f'<section class="prof card"><img class="me" src="{esc(profile.get("avatar_url", ""))}&s=320" alt="" width="128" height="128">'
