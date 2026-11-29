@@ -55,6 +55,9 @@ def pages(path):
 
 
 archive.USER, archive.EXCLUDE, archive.pages = "bob", {"skipped"}, pages
+archive.BUCKET = "pretend/bucket"
+# the pretend runs must not put error or warning marks on the real workflow run
+archive.log = lambda *a: print("  (test)", *(str(x).replace("::", "") for x in a))
 archive.clone_url = lambda name: SOURCE
 archive.download = lambda url, dest: open(dest, "wb").write(b"asset")
 failures = []
