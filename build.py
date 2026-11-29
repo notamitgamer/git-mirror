@@ -44,6 +44,8 @@ MAX_BLOB = 300_000         # bigger text files are not rendered
 MAX_HIGHLIGHT = 150_000    # bigger text files are rendered without syntax colours
 MAX_DIFF_FILE = 1500       # diff lines per file before collapsing
 MAX_DIFF_TOTAL = 5000      # diff lines per commit before truncating
+MAX_TAGS = 100             # newest tags per repo that get their own page
+MAX_TAG_FILES = int(os.environ.get("MIRROR_TAG_FILES") or 5)   # newest tags whose files can be browsed
 MAX_FILES = 4000           # blob pages per branch
 MAX_BRANCHES = int(os.environ.get("MIRROR_BRANCHES") or 10)   # browsable non-default branches per repo
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
@@ -754,9 +756,9 @@ def read_commits(bare, head):
     return commits, bool(shallow)
 
 
-def read_details(bare, head):
+def read_details(bare, head, limit=COMMIT_PAGES):
     """Detail pass: authors, bodies and patches for the newest COMMIT_PAGES commits."""
-    raw = git(bare, "log", "-n", str(COMMIT_PAGES), "-p", "-M", "--unified=3",
+    raw = git(bare, "log", "-n", str(limit), "-p", "-M", "--unified=3",
               "--format=%x01%H%x02%P%x02%an%x02%ae%x02%at%x02%s%x02%b%x03", head)
     out = []
     for chunk in raw.split("\x01"):
@@ -794,10 +796,12 @@ def fetch_releases(name):
         return []
 
 
-def releases_html(rels, name, branch, tree_files, tree_dirs):
+def releases_html(rels, name, branch, tree_files, tree_dirs, only=None):
     latest = next((r for r in rels if not r["pre"]), None)
     out = []
     for r in rels:
+        if only is not None and r["tag"] != only:
+            continue
         badge = '<span class="badge warn">Pre-release</span>' if r["pre"] else ('<span class="badge ok">Latest</span>' if r is latest else "")
         when = ""
         if r["date"]:
@@ -1213,7 +1217,7 @@ def render_repo(meta, bare, out_dir):
         def toolbar():
             clone = f"https://github.com/{USER}/{name}.git"
             ssh = f"git@github.com:{USER}/{name}.git"
-            zipu = f"{gh}/archive/refs/heads/{q(branch)}.zip"
+            zipu = f"{gh}/archive/{q(head)}.zip"
             links = "".join(f'<a class="pl" href="{href}">{icon("branch")}<span>{esc(n)}</span></a>' for n, href in
                      [(default_branch, f"/{q(name)}/")] + [(b["name"], f"/{q(name)}/branch/{q(b['name'].replace('/', '~'))}/") for b in others])
             picker = (f'<details class="clone branches"><summary class="btn">{icon("branch")}<span>{esc(branch)}</span>{icon("down")}</summary>'
@@ -1359,8 +1363,21 @@ def render_repo(meta, bare, out_dir):
     history = {n: read_commits(bare, sha) for n, sha in refs}
     detail_map = {n: read_details(bare, sha) for n, sha in refs}
     all_details = {d["sha"]: d for ds in detail_map.values() for d in ds}
-    detail_shas = set(all_details)
     boundaries = {c["sha"] for cs, _ in history.values() for c in cs if c["boundary"]}
+    shallow_file = os.path.join(bare, "shallow")
+    if os.path.exists(shallow_file):
+        with open(shallow_file) as fh:
+            boundaries |= set(fh.read().split())
+    # tagged commits get a commit page too, however old they are
+    tag_commits = {}
+    for t in tags[:MAX_TAGS]:
+        try:
+            found = all_details.get(t["sha"]) or next(iter(read_details(bare, t["sha"], 1)), None)
+        except Exception:   # a tag can point at a tree or a file rather than a commit
+            found = None
+        if found and found["sha"] == t["sha"]:
+            tag_commits[t["name"]] = all_details[t["sha"]] = found
+    detail_shas = set(all_details)
 
     def commit_href(sha):
         return f"/{q(name)}/commit/{sha[:10]}/" if sha in detail_shas else f"{gh}/commit/{sha}"
@@ -1378,6 +1395,19 @@ def render_repo(meta, bare, out_dir):
         seg = b["name"].replace("/", "~")   # "~" cannot appear in a git ref, so this stays unique
         render_ref(b["name"], b["sha"], f"/{q(name)}/branch/{q(seg)}", f"/{name}/branch/{seg}", False)
         browsable.add(b["name"])
+
+    tag_seg = lambda t: t.replace("/", "~")
+    tag_files = set()
+    for t in [t for t in tags if t["name"] in tag_commits][:MAX_TAG_FILES]:
+        history[t["name"]] = read_commits(bare, t["sha"])
+        detail_map[t["name"]] = [all_details.get(d["sha"], d) for d in read_details(bare, t["sha"])]
+        for d in detail_map[t["name"]]:
+            all_details.setdefault(d["sha"], d)
+            detail_shas.add(d["sha"])
+        boundaries |= {c["sha"] for c in history[t["name"]][0] if c["boundary"]}
+        seg = tag_seg(t["name"])
+        render_ref(t["name"], t["sha"], f"/{q(name)}/at/{q(seg)}", f"/{name}/at/{seg}", False)
+        tag_files.add(t["name"])
 
     # ---- commit pages
     render_discussions(meta, rh_default, branch, tree_files, tree_dirs)
@@ -1420,8 +1450,8 @@ def render_repo(meta, bare, out_dir):
             href = f"/{q(name)}/" if isdef else link
             if kind == "b" and not isdef and r["name"] in browsable:
                 href = f"/{q(name)}/branch/{q(r['name'].replace('/', '~'))}/"
-            if kind == "t":   # stay on the mirror: the release if there is one, else the tagged commit
-                href = f"/{q(name)}/releases/#rel-{q(r['name'])}" if r["name"] in released else commit_href(r["sha"])
+            if kind == "t" and r["name"] in {t["name"] for t in tags[:MAX_TAGS]}:
+                href = f"/{q(name)}/tag/{q(tag_seg(r['name']))}/"
             rows.append(f'<div class="rr"><a class="rn2" href="{href}"{"" if href.startswith("/") else " rel=noopener"}>{icon("branch" if kind == "b" else "tag")}<span>{esc(r["name"])}</span></a>'
                         f'{"<span class=badge>default</span>" if isdef else ""}'
                         f'<a class="fm" href="{commit_href(r["sha"])}">{esc(r["subject"])}</a><span class="ft">{timetag(r["ts"]) if r["ts"] else ""}</span></div>')
@@ -1429,6 +1459,32 @@ def render_repo(meta, bare, out_dir):
 
     main = f'{rh("releases")}<div class="wrap"><div class="col"><h2 class="sec">Releases</h2>{releases_html(releases, name, branch, tree_files, tree_dirs)}</div></div>'
     write(page_file(f"/{name}/releases/"), layout(f"Releases · {USER}/{name}", main, path=f"/{name}/releases/", cls="p-releases"))
+
+    for t in tags[:MAX_TAGS]:
+        seg, d = tag_seg(t["name"]), tag_commits.get(t["name"])
+        message = git(bare, "for-each-ref", "--format=%(if:equals=tag)%(objecttype)%(then)%(contents:subject)%0a%0a%(contents:body)%(end)",
+                      f"refs/tags/{t['name']}", check=False).strip()
+        links = f'<a class="btn sm" href="{gh}/tree/{q(t["name"])}" rel="noopener">GitHub{icon("ext", "xs")}</a>'
+        if t["name"] in tag_files:
+            links = f'<a class="btn sm pri" href="/{q(name)}/at/{q(seg)}/">{icon("code")}Browse files</a> ' + links
+        links += "".join(f' <a class="btn sm" href="{gh}/archive/refs/tags/{q(t["name"])}{ext}" rel="noopener">{icon("download")}{ext[1:]}</a>' for ext in (".zip", ".tar.gz"))
+        head_box = (f'<div class="chead"><h2>{icon("tag")} {esc(t["name"])}</h2>{f"<pre class=cbody>{esc(message)}</pre>" if message else ""}'
+                    f'<div class="cmeta"><span>{timetag(t["ts"]) if t["ts"] else ""}</span>{links}</div></div>')
+        release = ""
+        if t["name"] in released:
+            release = releases_html(releases, name, branch, tree_files, tree_dirs, only=t["name"])
+        commit = ""
+        if d:
+            diff = ""
+            if d["sha"] not in boundaries:
+                changed = parse_diff(d["patch"])
+                diff = render_diff(changed[:100]) if changed else '<div class="notice">No file changes in this commit.</div>'
+            else:
+                diff = f'<div class="notice"><a href="{gh}/commit/{d["sha"]}" rel="noopener">View the changes on GitHub</a></div>'
+            commit = (f'<h2 class="sec">Tagged commit</h2><div class="chead"><h2><a href="/{q(name)}/commit/{d["sha"][:10]}/">{esc(d["subject"])}</a></h2>'
+                      f'<div class="cmeta">{avatar(d["author"])}<b>{esc(d["author"])}</b><span>committed {timetag(d["ts"])}</span><code class="sha">{d["sha"][:7]}</code></div></div>{diff}')
+        main = f'{rh_default("tags")}<div class="wrap"><div class="col">{head_box}{release}{commit}</div></div>'
+        write(page_file(f"/{name}/tag/{seg}/"), layout(f"{t['name']} · {USER}/{name}", main, path=f"/{name}/tag/{seg}/"))
 
     for kind, label, items in (("b", "branches", branches), ("t", "tags", tags)):
         main = f'{rh(label)}<div class="wrap"><div class="col"><h2 class="sec">{label.capitalize()}</h2><div class="ftable refs">{ref_rows(items, kind)}</div></div></div>'
@@ -1455,7 +1511,7 @@ def build_one(meta, prev_key):
         refs = git(bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags")
         meta = {**meta, "releases": fetch_releases(name), **fetch_extras(name), "discussions": fetch_discussions(meta)}
         sig = {"v": CFG["src"], "base": CFG["base"], "head": head, "refs": refs, "releases": meta["releases"], "discussions": meta["discussions"],
-               "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES,
+               "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES, "tag_files": MAX_TAG_FILES,
                "meta": {k: meta.get(k) for k in ("description", "stargazers_count", "forks_count", "topics", "homepage", "fork", "archived", "license", "default_branch")}}
         key = hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()
         if key == prev_key and os.path.isdir(cached) and os.path.exists(fcache):
@@ -1686,7 +1742,7 @@ def main():
             rel = os.path.relpath(dirpath, SITE).replace(os.sep, "/")
             rel = "" if rel == "." else rel
             top = rel.split("/")[0]
-            if rel.split("/")[1:2] == ["branch"]:
+            if rel.split("/")[1:2] in (["branch"], ["at"]):
                 continue
             if rel and "/blob/" in "/" + rel + "/" and len(urls) > 40000:
                 continue
