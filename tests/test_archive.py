@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Run the archive against a local repository and a pretend bucket (no network)."""
+import os
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.dont_write_bytecode = True
+import archive  # noqa: E402
+
+TMP = tempfile.mkdtemp()
+SOURCE = os.path.join(TMP, "source")
+
+
+def git(*a, cwd=SOURCE):
+    subprocess.run(["git", "-C", cwd, "-c", "user.name=bob", "-c", "user.email=bob@example.com", *a], check=True, capture_output=True)
+
+
+def commit(text):
+    with open(os.path.join(SOURCE, "file"), "w") as fh:
+        fh.write(text)
+    git("add", "file")
+    git("commit", "-qm", text)
+
+
+os.makedirs(SOURCE)
+git("init", "-q", "-b", "main")
+commit("one")
+git("tag", "v1")
+
+
+class Bucket:
+    def __init__(self, private=True):
+        self.private, self.store = private, {}
+
+    def is_private(self):
+        return self.private
+
+    def files(self, prefix):
+        return {p[len(prefix):] for p in self.store if p.startswith(prefix)}
+
+    def add(self, source, dest):
+        assert dest not in self.store, "an existing file was overwritten"
+        self.store[dest] = source if isinstance(source, bytes) else open(source, "rb").read()
+
+
+releases = [{"id": 1, "tag_name": "release/1", "assets": [{"id": 7, "name": "app.bin", "browser_download_url": "x"}]}]
+
+
+def pages(path):
+    if path.startswith("/users/"):
+        return [{"name": "demo"}, {"name": "skipped"}]
+    return releases if path.endswith("/releases") else []
+
+
+archive.USER, archive.EXCLUDE, archive.pages = "bob", {"skipped"}, pages
+archive.clone_url = lambda name: SOURCE
+archive.download = lambda url, dest: open(dest, "wb").write(b"asset")
+failures = []
+
+
+def check(ok, what):
+    print(("ok    " if ok else "FAIL  ") + what)
+    if not ok:
+        failures.append(what)
+
+
+public = Bucket(private=False)
+check(archive.run(public) == 1 and not public.store, "a public bucket gets nothing")
+bucket = Bucket()
+check(archive.run(bucket) == 0 and len(bucket.store) == 3, "first run saves code, details and the release file")
+check("bob/demo/releases/release~1/7-app.bin" in bucket.store and not any("skipped" in p for p in bucket.store), "paths and exclusions")
+check(archive.run(bucket) == 0 and len(bucket.store) == 3, "nothing changed, nothing added")
+commit("two")
+archive.run(bucket)
+bundles = sorted(p for p in bucket.store if p.endswith(".bundle"))
+check(len(bundles) == 2, "a change adds a copy and keeps the old one")
+restored = []
+for i, path in enumerate(bundles):
+    file, out = os.path.join(TMP, f"{i}.bundle"), os.path.join(TMP, f"restore{i}")
+    open(file, "wb").write(bucket.store[path])
+    subprocess.run(["git", "clone", "-q", file, out], check=True, capture_output=True)
+    restored.append(open(os.path.join(out, "file")).read())
+check(sorted(restored) == ["one", "two"], "both copies restore with git clone")
+print(f"{len(failures)} failure(s)")
+sys.exit(1 if failures else 0)

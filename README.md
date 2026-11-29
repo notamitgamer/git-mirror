@@ -135,6 +135,20 @@ GitHub Pages sites are limited to **1 GB**. Each run prints the size (`SITESIZE`
 * Python packages are pinned. If the external trigger's token expires, GitHub's own schedule still updates the site,
   just less often.
 
+## Archive (optional)
+
+`archive.py`, run daily by `.github/workflows/archive.yml`, backs up the public repositories into a **private**
+[Hugging Face bucket](https://huggingface.co/docs/hub/storage-buckets): full history as a `git bundle`, release
+notes, issues and comments as JSON, and release files. It only adds files, so earlier copies survive a deleted or
+force-pushed repository. It refuses to upload to a public bucket.
+
+To turn it on, create a private bucket, then under *Settings → Secrets and variables → Actions* add the secret
+`HF_TOKEN` (write access to the bucket) and the variable `ARCHIVE_BUCKET` (`owner/name`). `ARCHIVE_EXCLUDE` skips
+repositories. Without these it does nothing.
+
+To restore, download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
+summaries, repository settings and secrets.
+
 ## Run it locally
 
 Needs Python 3.12 and `git`.
