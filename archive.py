@@ -130,7 +130,7 @@ def archive_assets(repo, releases, bucket, have, tmp):
 class Bucket:
     def __init__(self, bucket_id):
         from huggingface_hub import HfApi
-        self.api, self.id = HfApi(token=os.environ["HF_TOKEN"]), bucket_id
+        self.api, self.id = HfApi(), bucket_id   # signs in through HF_OIDC_RESOURCE (Trusted Publishers) or HF_TOKEN
 
     def is_private(self):
         return self.api.bucket_info(self.id).private is True
@@ -169,6 +169,6 @@ def run(bucket):
 
 
 if __name__ == "__main__":
-    if not (BUCKET and USER and os.environ.get("HF_TOKEN")):
-        sys.exit("set ARCHIVE_BUCKET, ARCHIVE_USER and HF_TOKEN")
+    if not (BUCKET and USER):
+        sys.exit("set ARCHIVE_BUCKET and ARCHIVE_USER")
     sys.exit(run(Bucket(BUCKET)))

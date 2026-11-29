@@ -1,7 +1,8 @@
 name: Archive repositories
 
-# Optional private backup into a Hugging Face bucket. It does nothing unless an HF_TOKEN secret and a
-# bucket (ARCHIVE_BUCKET variable) are set, so forks can ignore it. The site build does not depend on it.
+# Optional private backup into a Hugging Face bucket. It does nothing unless a bucket is set (ARCHIVE_BUCKET
+# variable), so forks can ignore it. No secret: the bucket trusts this workflow (Hugging Face Trusted
+# Publishers). The site build does not depend on it.
 on:
   schedule:
     - cron: '41 20 * * *'        # once a day
@@ -9,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write                # proves to Hugging Face which workflow is asking
   issues: write
   actions: write                 # only used by the keep-alive step
 
@@ -24,13 +26,11 @@ jobs:
       ARCHIVE_BUCKET: ${{ vars.ARCHIVE_BUCKET || (github.repository == 'notamitgamer/git-mirror' && 'notamitgamer/git-archive') || '' }}
       ARCHIVE_USER: ${{ vars.MIRROR_USER || github.repository_owner }}
       ARCHIVE_EXCLUDE: ${{ vars.ARCHIVE_EXCLUDE || (github.repository == 'notamitgamer/git-mirror' && 'register,osma') || '' }}
-      HAS_TOKEN: ${{ secrets.HF_TOKEN != '' }}
     steps:
       - name: Check setup
         id: setup
         run: |
-          if [ -n "$ARCHIVE_BUCKET" ] && [ "$HAS_TOKEN" = true ]; then echo "on=true" >> "$GITHUB_OUTPUT"
-          elif [ -n "$ARCHIVE_BUCKET" ]; then echo "::warning title=Archive is off::Add the HF_TOKEN secret to start archiving to $ARCHIVE_BUCKET."
+          if [ -n "$ARCHIVE_BUCKET" ]; then echo "on=true" >> "$GITHUB_OUTPUT"
           else echo "Archive not set up; nothing to do."
           fi
 
@@ -46,10 +46,10 @@ jobs:
         if: steps.setup.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_OIDC_RESOURCE: buckets/${{ env.ARCHIVE_BUCKET }}
         run: |
           pip install -r requirements-archive.txt
-          env -u GH_TOKEN -u HF_TOKEN python tests/test_archive.py
+          env -u GH_TOKEN -u HF_OIDC_RESOURCE python tests/test_archive.py
           python archive.py
 
       # One open issue while archiving fails, closed when it works again.

@@ -142,9 +142,14 @@ GitHub Pages sites are limited to **1 GB**. Each run prints the size (`SITESIZE`
 notes, issues and comments as JSON, and release files. It only adds files, so earlier copies survive a deleted or
 force-pushed repository. It refuses to upload to a public bucket.
 
-To turn it on, create a private bucket, then under *Settings → Secrets and variables → Actions* add the secret
-`HF_TOKEN` (write access to the bucket) and the variable `ARCHIVE_BUCKET` (`owner/name`). `ARCHIVE_EXCLUDE` skips
-repositories. Without these it does nothing.
+To turn it on:
+
+1. Create a private bucket.
+2. In the bucket's settings, add a *Trusted Publisher*: provider *GitHub Actions*, your `git-mirror` repository,
+   branch `main`, workflow `archive.yml`, with *Read-only* **unchecked**. No token or secret is needed.
+3. Add the repository variable `ARCHIVE_BUCKET` (`owner/name`) under *Settings → Secrets and variables → Actions*.
+
+`ARCHIVE_EXCLUDE` skips repositories. Without a bucket the workflow does nothing.
 
 To restore, download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
 summaries, repository settings and secrets.
