@@ -111,6 +111,9 @@ for rel in ("", "demo/", "demo/tag/v1/", "demo/blob/app.py/", "demo/issues/1/"):
     buttons = parts[-1]["components"] if parts else []
     check(bool(found) and len(found.group(1).encode()) <= 3000 and 1 <= len(buttons) <= 5
           and all(x["style"] == 5 and x["url"].startswith("https://") for x in buttons), f"Discord preview with link buttons: /{rel}")
+    image = re.search(r'<meta property="og:image" content="([^"]+)">', page_src).group(1)
+    local = os.path.join(WORK, "site", image.split("/git-mirror/", 1)[1])
+    check("/_card/" in image and os.path.isfile(local) and 0 < os.path.getsize(local) < 40_000, f"own preview card: /{rel}")
 
 
 server = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=SITE))

@@ -12,8 +12,10 @@ Environment (all optional):
   GH_TOKEN         token for API rate limits     (default: unauthenticated)
 """
 import base64
+import functools
 import hashlib
 import html
+import io
 import json
 import os
 import posixpath
@@ -27,6 +29,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 import emoji
+from PIL import Image, ImageDraw, ImageFont
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 
@@ -548,6 +551,75 @@ def github_link(path):
     return f"{url}/{kind}" + (f"/{tail}" if tail else "")
 
 
+CARD_SIZE = (900, 240)   # a short banner, so previews stay small
+
+
+@functools.lru_cache(maxsize=None)
+def card_font(size):
+    return ImageFont.load_default(size)   # the font bundled with Pillow: same result on every machine
+
+
+def card_image(owner, label, note=""):
+    """Draw the preview card in the default theme. Returns PNG bytes."""
+    c = CFG["themes"][0]["colors"]
+    img = Image.new("RGB", CARD_SIZE, c["bg"])
+    d = ImageDraw.Draw(img)
+
+    def fit(text, size, smallest, width=800):
+        # the bundled font only has Latin letters: drop what it would draw as boxes
+        text = " ".join("".join(ch for ch in text if " " <= ch <= "~" or "\u00a0" <= ch <= "\u017f").split())
+        while size > smallest and d.textlength(text, font=card_font(size)) > width:
+            size -= 2
+        font = card_font(size)
+        if d.textlength(text, font=font) > width:
+            while text and d.textlength(text + "...", font=font) > width:
+                text = text[:-1]
+            text = text.rstrip() + "..."
+        return text, font
+
+    d.rectangle((0, 0, 12, CARD_SIZE[1]), fill=c["ac"])
+    for text, size, smallest, y, colour in ((owner, 32, 24, 62, c["mu"]), (label, 66, 38, 128, c["tx"]), (note, 28, 22, 196, c["ac"])):
+        if text:
+            text, font = fit(text, size, smallest)
+            d.text((52, y), text, font=font, fill=colour, anchor="lm")
+    out = io.BytesIO()
+    img.convert("P", palette=Image.Palette.ADAPTIVE, colors=32).save(out, "PNG", optimize=False)
+    return out.getvalue()
+
+
+def save_card(repo, owner, label, note=""):
+    """Write the card (once per distinct text) and return its address, or "" if it could not be drawn."""
+    key = hashlib.sha1("\x00".join((owner, label, note, json.dumps(CFG["themes"][0]["colors"]))).encode()).hexdigest()[:12]
+    rel = "/".join(p for p in (repo, "_card", key + ".png") if p)
+    path = os.path.join(SITE, rel)
+    try:
+        if not os.path.exists(path):
+            data = card_image(owner, label, note)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data)
+    except Exception as e:   # a preview picture is never worth failing a repository over
+        log(f"  ! preview card not drawn: {e}")
+        return ""
+    return f'{CFG["base"]}/{q(rel)}'
+
+
+def page_about(path):
+    """A line saying what this particular page is."""
+    parts = path.strip("/").split("/")
+    if not parts[0]:
+        return f"{USER}'s profile and public repositories"
+    if parts[0] == "~repos":
+        return f"All of {USER}'s public repositories"
+    repo, kind, rest = f"{USER}/{parts[0]}", (parts[1] if len(parts) > 1 else ""), "/".join(parts[2:])
+    words = {"blob": f"File {rest} in {repo}", "tree": f"Folder {rest} in {repo}", "commits": f"Commit history of {repo}",
+             "commit": f"Commit {rest[:7]} in {repo}", "releases": f"Releases of {repo}", "tags": f"Tags of {repo}",
+             "branches": f"Branches of {repo}", "branch": f"Another branch of {repo}",
+             "issues": f"Issue #{rest} in {repo}" if rest else f"Issues of {repo}",
+             "pulls": f"Pull request #{rest} in {repo}" if rest else f"Pull requests of {repo}"}
+    return words.get(kind, f"Repository {repo}")
+
+
 def discord_embed(title, desc, url, image, buttons):
     """Discord's component embed: a link preview with buttons, no bot needed.
     https://docs.discord.com/developers/link-previews/component-embeds"""
@@ -569,22 +641,26 @@ def discord_embed(title, desc, url, image, buttons):
     return ""
 
 
-def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=()):
+def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=(), note=""):
     base, v = CFG["base"], CFG["v"]
     full_title = esc(title)
-    plain_desc = desc or f"Static mirror of {USER}'s public repositories"
+    plain_desc = desc or page_about(path)
     desc = esc(plain_desc)
     repo = path.strip("/").split("/")[0]
-    if repo and repo not in ("~repos", "404.html"):   # GitHub's own preview card: repo name, description and stats
-        og, card = f"https://opengraph.githubassets.com/1/{q(USER)}/{q(repo)}", "summary_large_image"
-    else:
-        og, card = f"{base}/icon-512.png", "summary"
-    embed = ""
+    if repo in ("~repos", "404.html"):
+        repo = ""
+    heading = title.rsplit(" · ", 1)[0]
+    if repo and path.strip("/") == repo:
+        heading = repo
+    og, embed = f"{base}/icon-512.png", ""
     if path != "/404.html":
+        above = f"{USER} / {repo}" if repo and path.strip("/") != repo else USER   # do not print the name twice
+        card_url = save_card(repo, above, heading if path != "/" else "Git mirror", note)
+        og = card_url or og
         page_url = base + q(path)
         first = ("Repositories", base + "/~repos/") if path == "/" else ("Open", page_url)
-        embed = discord_embed(title, plain_desc, page_url, og if card == "summary_large_image" else "",
-                              [first, *buttons, ("GitHub", github_link(path))])
+        embed = discord_embed(title, plain_desc, page_url, card_url, [first, *buttons, ("GitHub", github_link(path))])
+    card = "summary" if og.endswith("icon-512.png") else "summary_large_image"
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1176,6 +1252,11 @@ def file_icon(name):
     return icon("file")
 
 
+def repo_note(meta):
+    bits = [meta.get("language") or "", plural(meta.get("stargazers_count", 0), "star"), plural(meta.get("forks_count", 0), "fork")]
+    return "  ·  ".join(b for b in bits if b)
+
+
 def repo_buttons(meta, counts):
     out = []
     if counts.get("releases"):
@@ -1361,7 +1442,8 @@ def render_repo(meta, bare, out_dir):
             main = f'{rh("code")}<div class="wrap cols"><div class="col">{meta_bar}{toolbar()}{listing("")}{readme}</div>{side}</div>'
             write(page_file(f"{raw_root}/"), layout(f"{USER}/{name}" + (f": {meta['description']}" if meta.get("description") else ""),
                                                 main, path=f"{raw_root}/", desc=meta.get("description") or "", cls="p-repo", noindex=not is_default,
-                                                buttons=repo_buttons(meta, counts)))
+                                                buttons=repo_buttons(meta, counts),
+                                                note=repo_note(meta) if is_default else ""))
 
             # ---- tree pages
             for d in sorted(tree_dirs):
@@ -1591,7 +1673,7 @@ def build_one(meta, prev_key):
         meta = {**meta, "releases": fetch_releases(name), **fetch_extras(name), "discussions": fetch_discussions(meta)}
         sig = {"v": CFG["src"], "base": CFG["base"], "head": head, "refs": refs, "releases": meta["releases"], "discussions": meta["discussions"],
                "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES,
-               "meta": {k: meta.get(k) for k in ("description", "stargazers_count", "forks_count", "topics", "homepage", "fork", "archived", "license", "default_branch")}}
+               "meta": {k: meta.get(k) for k in ("language", "description", "stargazers_count", "forks_count", "topics", "homepage", "fork", "archived", "license", "default_branch")}}
         key = hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()
         if key == prev_key and os.path.isdir(cached) and os.path.exists(fcache):
             shutil.copytree(cached, out_dir)

@@ -26,7 +26,7 @@ Live at **https://git.amit.is-a.dev** · Jump to [using the site](#using-the-sit
   deployments.
 * **Tags and releases:** a page per tag with notes, tag, commit and downloads.
 * **Issues and pull requests,** with comments and reviews, as they were at build time.
-* Link previews, with buttons on Discord ([component embeds](https://docs.discord.com/developers/link-previews/component-embeds),
+* Small link preview cards drawn in the site's theme, with buttons on Discord ([component embeds](https://docs.discord.com/developers/link-previews/component-embeds),
   no bot needed).
 * Search, 15 themes, install as an app, offline reading and an Atom feed.
 
@@ -50,7 +50,7 @@ Pages you have already opened stay readable offline.
 
 ## How it works
 
-`build.py` is the whole generator (plain `git` + Python, no compiled dependencies):
+`build.py` is the whole generator (`git` + Python):
 
 1. Lists the account's public repos through the GitHub API and skips the excluded ones.
 2. Keeps a shallow bare clone of each (`--depth 200`, all branches and tags) and fetches updates incrementally.
