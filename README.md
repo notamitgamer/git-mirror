@@ -26,7 +26,7 @@ Live at **https://git.amit.is-a.dev** · Jump to [using the site](#using-the-sit
   deployments.
 * **Tags and releases:** a page per tag with notes, tag, commit and downloads.
 * **Issues and pull requests,** with comments and reviews, as they were at build time.
-* Small link preview cards drawn in the site's theme, with buttons on Discord ([component embeds](https://docs.discord.com/developers/link-previews/component-embeds),
+* A small link preview card per repository in the site's theme, with buttons on Discord ([component embeds](https://docs.discord.com/developers/link-previews/component-embeds),
   no bot needed).
 * Search, 15 themes, install as an app, offline reading and an Atom feed.
 

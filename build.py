@@ -559,7 +559,7 @@ def card_font(size):
     return ImageFont.load_default(size)   # the font bundled with Pillow: same result on every machine
 
 
-def card_image(owner, label, note=""):
+def card_image(owner, label, about="", stats=""):
     """Draw the preview card in the default theme. Returns PNG bytes."""
     c = CFG["themes"][0]["colors"]
     img = Image.new("RGB", CARD_SIZE, c["bg"])
@@ -578,7 +578,8 @@ def card_image(owner, label, note=""):
         return text, font
 
     d.rectangle((0, 0, 12, CARD_SIZE[1]), fill=c["ac"])
-    for text, size, smallest, y, colour in ((owner, 32, 24, 62, c["mu"]), (label, 66, 38, 128, c["tx"]), (note, 28, 22, 196, c["ac"])):
+    rows = ((owner, 28, 22, 42, c["mu"]), (label, 58, 36, 100, c["tx"]), (about, 28, 24, 158, c["mu"]), (stats, 27, 20, 204, c["ac"]))
+    for text, size, smallest, y, colour in rows:
         if text:
             text, font = fit(text, size, smallest)
             d.text((52, y), text, font=font, fill=colour, anchor="lm")
@@ -587,14 +588,17 @@ def card_image(owner, label, note=""):
     return out.getvalue()
 
 
-def save_card(repo, owner, label, note=""):
-    """Write the card (once per distinct text) and return its address, or "" if it could not be drawn."""
-    key = hashlib.sha1("\x00".join((owner, label, note, json.dumps(CFG["themes"][0]["colors"]))).encode()).hexdigest()[:12]
+CARDS = {}   # repository name ("" for the profile) -> address of its preview card
+
+
+def save_card(repo, owner, label, about="", stats=""):
+    """Write the card and return its address, or "" if it could not be drawn."""
+    key = hashlib.sha1("\x00".join((owner, label, about, stats, json.dumps(CFG["themes"][0]["colors"]))).encode()).hexdigest()[:12]
     rel = "/".join(p for p in (repo, "_card", key + ".png") if p)
     path = os.path.join(SITE, rel)
     try:
         if not os.path.exists(path):
-            data = card_image(owner, label, note)
+            data = card_image(owner, label, about, stats)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as fh:
                 fh.write(data)
@@ -641,7 +645,7 @@ def discord_embed(title, desc, url, image, buttons):
     return ""
 
 
-def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=(), note=""):
+def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=()):
     base, v = CFG["base"], CFG["v"]
     full_title = esc(title)
     plain_desc = desc or page_about(path)
@@ -649,13 +653,9 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=(),
     repo = path.strip("/").split("/")[0]
     if repo in ("~repos", "404.html"):
         repo = ""
-    heading = title.rsplit(" · ", 1)[0]
-    if repo and path.strip("/") == repo:
-        heading = repo
     og, embed = f"{base}/icon-512.png", ""
     if path != "/404.html":
-        above = f"{USER} / {repo}" if repo and path.strip("/") != repo else USER   # do not print the name twice
-        card_url = save_card(repo, above, heading if path != "/" else "Git mirror", note)
+        card_url = CARDS.get(repo, "")
         og = card_url or og
         page_url = base + q(path)
         first = ("Repositories", base + "/~repos/") if path == "/" else ("Open", page_url)
@@ -1252,9 +1252,16 @@ def file_icon(name):
     return icon("file")
 
 
-def repo_note(meta):
+def repo_card(meta):
+    """One preview card for all of a repository's pages."""
+    found = meta.get("discussions") or {}
+    open_of = lambda kind: sum(i["state"] == "open" for i in found.get(kind, []))
+    licence = (meta.get("license") or {}).get("spdx_id") or ""
     bits = [meta.get("language") or "", plural(meta.get("stargazers_count", 0), "star"), plural(meta.get("forks_count", 0), "fork")]
-    return "  ·  ".join(b for b in bits if b)
+    bits += [plural(n, word) for n, word in ((open_of("issues"), "open issue"), (open_of("pulls"), "open PR"),
+                                             (len(meta.get("releases") or []), "release")) if n]
+    bits.append("" if licence == "NOASSERTION" else licence)
+    return save_card(meta["name"], USER, meta["name"], meta.get("description") or "", "  ·  ".join(b for b in bits if b))
 
 
 def repo_buttons(meta, counts):
@@ -1269,6 +1276,7 @@ def repo_buttons(meta, counts):
 
 def render_repo(meta, bare, out_dir):
     name = meta["name"]
+    CARDS[name] = repo_card(meta)
     try:
         head = git(bare, "rev-parse", "--verify", "HEAD").strip()
     except Exception:
@@ -1442,8 +1450,7 @@ def render_repo(meta, bare, out_dir):
             main = f'{rh("code")}<div class="wrap cols"><div class="col">{meta_bar}{toolbar()}{listing("")}{readme}</div>{side}</div>'
             write(page_file(f"{raw_root}/"), layout(f"{USER}/{name}" + (f": {meta['description']}" if meta.get("description") else ""),
                                                 main, path=f"{raw_root}/", desc=meta.get("description") or "", cls="p-repo", noindex=not is_default,
-                                                buttons=repo_buttons(meta, counts),
-                                                note=repo_note(meta) if is_default else ""))
+                                                buttons=repo_buttons(meta, counts)))
 
             # ---- tree pages
             for d in sorted(tree_dirs):
@@ -1888,6 +1895,9 @@ def main():
         separators=(",", ":"), ensure_ascii=False))
 
     now = int(time.time())
+    stars = sum(r.get("stargazers_count", 0) for r in built)
+    CARDS[""] = save_card("", "Git mirror", profile.get("name") or USER, profile.get("bio") or "",
+                          "  ·  ".join((f"@{USER}", f"{len(built)} {'repository' if len(built) == 1 else 'repositories'}", plural(stars, "star"))))
     overview, listing = home_page(built, profile, now, fetch_home_extras(), recent_commits([m["name"] for m in built], profile))
     write(os.path.join(SITE, "index.html"), overview)
     write(page_file("/~repos/"), listing)
