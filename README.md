@@ -11,11 +11,40 @@
 # git-mirror
 
 A fast, fully static mirror of a GitHub account's public repositories, styled after
-[Forgejo](https://forgejo.org) / [Codeberg](https://codeberg.org). Browse code, commits, diffs, branches and
-tags, with README rendering, syntax highlighting and search. There is no server and no database; every
-page is pre-rendered HTML served from GitHub Pages.
+[Forgejo](https://forgejo.org) / [Codeberg](https://codeberg.org). There is no server and no database: every page
+is built ahead of time and served from GitHub Pages. Anything that needs the live GitHub (editing, replying,
+starring, downloading release files) links there.
 
-Live at **https://git.amit.is-a.dev**
+Live at **https://git.amit.is-a.dev** · Jump to [using the site](#using-the-site) or
+[deploying your own](#fork-and-deploy-your-own).
+
+## What you get
+
+* **Home:** two tabs. *Overview* has the profile, contribution graph, pinned repositories, recent commits and the
+  profile README. *Repositories* lists everything, with language and fork filters.
+* **Repositories:** files with syntax colours, Markdown preview, commits and diffs, branches, contributors and
+  deployments.
+* **Tags and releases:** a page per tag with notes, tag, commit and downloads.
+* **Issues and pull requests,** with comments and reviews, as they were at build time.
+* Search, 15 themes, install as an app, offline reading and an Atom feed.
+
+## Using the site
+
+| To | Do this |
+|---|---|
+| Search repositories and files | Press `/` or use the search box |
+| Jump to a file in a repository | Press `t` on a repository page |
+| Move through search results | `↑` `↓`, then `Enter`; `Esc` closes |
+| Link to lines in a file | Click a line number; for a range, add `#L10-L20` to the address |
+| Wrap long lines | *Wrap* above the file |
+| Change the theme | Theme button in the top bar (remembered in your browser) |
+| Switch branch | Branch picker on the repository page |
+| Find an issue or pull request | Search by title or label on the Issues or Pull requests tab |
+| Install as an app | *Install* button where offered; on iPhone and iPad, *Share → Add to Home Screen* |
+| Follow new commits and releases | Subscribe to `/feed.xml` |
+| See when it was last built | *Build info* in the footer |
+
+Pages you have already opened stay readable offline.
 
 ## How it works
 
@@ -23,10 +52,10 @@ Live at **https://git.amit.is-a.dev**
 
 1. Lists the account's public repos through the GitHub API and skips the excluded ones.
 2. Keeps a shallow bare clone of each (`--depth 200`, all branches and tags) and fetches updates incrementally.
-3. Renders every page itself: repo home, folders, files, commits, commit diffs, branches, tags, plus a global
-   search index and a sitemap. Each repository also gets a Releases page (newest 30, with notes and assets);
-   downloads link straight to GitHub.
-4. Re-renders only repos whose HEAD, refs or GitHub metadata changed; everything else is copied from the cache.
+3. Fetches releases, issues, pull requests, contributors, deployments and profile details from the GitHub API.
+4. Renders every page itself, plus a search index, a sitemap and the feed.
+5. Re-renders only repos whose HEAD, refs or GitHub metadata changed (or all of them when `build.py` changes);
+   everything else is copied from the cache.
    A repo that fails to sync keeps serving its last good copy, and the failure shows up as a workflow warning
    instead of silently disappearing.
 
@@ -40,33 +69,30 @@ and an `Authorization: Bearer <token>` header (fine-grained token, this reposito
 
 ## Front end
 
-* Themes: Noir Pink (default), GitHub Dark and Light, Rosé Pine (with Moon and Dawn), Catppuccin (Mocha, Macchiato, Frappé, Latte), Tokyo Night, Nord, two colour-blind
-  friendly themes and High contrast. The picker is in the top bar and remembers your choice. Add a theme by adding
-  an entry to `assets/themes.json`; set the default with the `MIRROR_THEME` variable. System fonts only, no frameworks, about 20 KB of CSS and 12 KB of JS.
-* **Instant navigation.** Internal links are prefetched aggressively (everything near the viewport, the rest of
-  the page shortly after, and on hover or touch), and clicks swap the page content in memory, so navigation
-  feels like a single-page app while staying plain static HTML. Back/forward, scroll restoration, open in new
-  tab and no-JS browsing all work. Chromium also gets `speculationrules` prefetch and cross-fade transitions.
-* **Installable (PWA).** An Install button appears where the browser supports it (on iPhone and iPad use
-  *Share → Add to Home Screen*). Pages you have loaded stay readable offline.
-* Copy buttons on code blocks, a contents list on long READMEs, line wrap in the file viewer, emoji shortcodes, and
-  `#12` / `@user` links in issues and release notes.
-* Pinned repositories, language and fork filters, a branch picker, and issue / PR search by title and label.
-* File type icons, link preview cards, a "Follow system" theme, an offline notice and an Atom feed (`/feed.xml`).
-* Mobile first: tables, code and diffs scroll inside their own boxes, so the page itself never scrolls sideways.
-* Search (`/`) covers repo names, descriptions and file paths. `t` jumps to "Go to file" on a repo page.
-  `#L10` and `#L10-L20` highlight lines.
+* **Themes:** Noir Pink (default), GitHub Dark and Light, Rosé Pine (with Moon and Dawn), Catppuccin (Mocha,
+  Macchiato, Frappé, Latte), Tokyo Night, Nord, two colour-blind friendly themes, High contrast and "Follow system".
+  Add one in `assets/themes.json`. System fonts only, no frameworks.
+* **Instant navigation:** links are prefetched and pages swap in place, while back/forward, new tab and
+  browsing without JavaScript still work.
+* **Reading:** copy buttons on code blocks, contents lists on long READMEs, GitHub alerts (`[!NOTE]`, `[!TIP]` and
+  so on), emoji shortcodes, file type icons and `#12` / `@user` links.
+* **Phones:** tables, code and diffs scroll inside their own boxes, so the page never scrolls sideways.
 
 ## Layout of the site
 
 ```
-/                      repository list
-/<repo>/               code, About, languages, README
-/<repo>/tree/<dir>/    folder
-/<repo>/blob/<file>/   file (highlighted, Markdown preview, images)
-/<repo>/commits/       history      /<repo>/commit/<sha10>/   diff
-/<repo>/branches/      /<repo>/tags/      /<repo>/releases/
+/                        Overview            /~repos/                  repository list
+/<repo>/                 code and README
+/<repo>/tree/<dir>/      folder              /<repo>/blob/<file>/      file
+/<repo>/commits/         history             /<repo>/commit/<sha10>/   diff
+/<repo>/branches/        branch list         /<repo>/branch/<name>/    another branch
+/<repo>/tags/            tag list            /<repo>/tag/<name>/       one tag
+/<repo>/releases/        releases
+/<repo>/issues/          issues              /<repo>/issues/<n>/       one issue
+/<repo>/pulls/           pull requests       /<repo>/pulls/<n>/        one pull request
 ```
+
+In branch and tag addresses, a `/` in the name is written as `~`.
 
 ## Fork and deploy your own
 
@@ -80,8 +106,23 @@ No files to edit.
 The site appears at `https://<you>.github.io/git-mirror/` (or at the root for a `<you>.github.io` repository or a
 custom domain) and is then rebuilt on every push and on GitHub's schedule (see above for exact timing). It mirrors the fork owner's public repositories.
 
-Optional repository variables (*Settings → Secrets and variables → Actions → Variables*): `MIRROR_USER`,
-`MIRROR_EXCLUDE` (comma separated), `MIRROR_BASE_URL` and `MIRROR_REBUILD_NOTE` (home page timing text).
+### Settings (all optional)
+
+Add them under *Settings → Secrets and variables → Actions → Variables*, then run the workflow.
+
+| Variable | What it does | Default |
+|---|---|---|
+| `MIRROR_USER` | Account to mirror | the repository owner |
+| `MIRROR_EXCLUDE` | Repositories to leave out, comma separated (this one is always left out) | none |
+| `MIRROR_BASE_URL` | Address of the site | detected from Pages |
+| `MIRROR_BRANCHES` | Extra branches browsable per repository | `10` |
+| `MIRROR_THEME` | Default theme, by its `id` in `assets/themes.json` | `noir-pink` |
+| `MIRROR_REBUILD_NOTE` | Timing text on the home page | `rebuilt automatically` |
+
+For a custom domain, set it under *Settings → Pages* and run the workflow once.
+
+GitHub Pages sites are limited to **1 GB**. Each run prints the size (`SITESIZE` in the build log) and warns above
+800 MB. If you get close, exclude the largest repositories or lower `MIRROR_BRANCHES`.
 
 ## Running unattended
 
@@ -94,30 +135,37 @@ Optional repository variables (*Settings → Secrets and variables → Actions �
 
 ## Run it locally
 
+Needs Python 3.12 and `git`.
+
 ```bash
 pip install -r requirements.txt
 GH_TOKEN=<any token>   python build.py        # token is optional but avoids the 60 req/h API limit
 python -m http.server -d site 8000
 ```
 
-Configuration is by environment variable: `MIRROR_USER`, `MIRROR_EXCLUDE` (this repository is always skipped),
-`MIRROR_DEPTH` (default `200`) and `MIRROR_BASE_URL` (defaults to the Pages URL).
+To run the tests:
+
+```bash
+pip install -r tests/requirements.txt
+python -m playwright install chromium
+python tests/test_site.py
+```
+
+Configuration is by environment variable: `MIRROR_USER`, `MIRROR_EXCLUDE` and the other variables above, plus
+`MIRROR_DEPTH` (commits cloned per branch, default `200`; local runs only).
 
 ## Limits
 
-* Only the newest 50 commits per repo get a diff page; older history links to GitHub.
+* Private repositories are never included.
+* Only the newest 50 commits per branch get a diff page, plus tagged commits; older history links to GitHub.
 * Files larger than 300 KB are not rendered, and files over 150 KB are shown without syntax colours.
 * The default branch plus the 10 most recently updated branches are browsable (`MIRROR_BRANCHES`); older ones link
   to GitHub. File search covers the default branch.
-* The home page shows public profile data, the contribution graph, recent commits found in the mirrored
-  repositories and the profile README. Each repository lists its deployments and contributors.
-* GitHub alerts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) render as coloured boxes.
-* Every tag has its own page, laid out like a GitHub release: notes, tag and commit, and download links
-  (files stay on GitHub).
-* Issues and pull requests (newest 300 of each by update, with comments and reviews) are shown as they were at build
-  time. PR file diffs, replying, editing and anything else live happen on GitHub.
-* "Last commit" columns are computed from the cloned history, so files untouched for more than 200 commits
-  show no commit info.
+* Files are not browsable at a tag; its page offers source downloads from GitHub.
+* Releases: newest 30 per repository.
+* Issues and pull requests: newest 300 of each by update. PR file diffs are on GitHub.
+* Everything is as of the last build, including stars, issues and download counts.
+* "Last commit" columns come from the cloned history, so files untouched for more than 200 commits show none.
 
 `cdn-sync.yml` pushes the original repository to its CDN and is skipped on forks.
 

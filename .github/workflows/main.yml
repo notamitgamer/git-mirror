@@ -38,7 +38,7 @@ jobs:
       - run: pip install -r requirements.txt
 
       # Code that has not passed the tests is never deployed, whatever triggered the run. A commit that passed
-      # once is remembered, so the half-hourly runs skip this. Tests use made-up data, not the live account.
+      # once is remembered, so repeat runs skip this. Tests use made-up data, not the live account.
       - name: Already tested?
         id: tested
         uses: actions/cache/restore@v6
@@ -63,7 +63,7 @@ jobs:
           key: tested-${{ github.sha }}
 
       # Bare clones + already-rendered pages. A repo whose HEAD/refs/metadata did not change is
-      # copied from here instead of re-rendered, so most hourly runs finish in seconds.
+      # copied from here instead of re-rendered, so most repeat runs finish quickly.
       - name: Restore build cache
         id: cache
         uses: actions/cache/restore@v6
@@ -95,7 +95,6 @@ jobs:
 
       - uses: actions/configure-pages@v6
 
-      # Packed by hand: upload-pages-artifact always drops ".github", which broke mirrored .github folders.
       # GitHub Pages sites are limited to 1 GB.
       - name: Report site size
         run: |
@@ -103,6 +102,7 @@ jobs:
           echo "SITESIZE total=${mb}MB"
           if [ "$mb" -gt 800 ]; then echo "::warning title=Site is large::${mb} MB of 1024. Lower the MIRROR_BRANCHES variable."; fi
 
+      # Packed by hand: upload-pages-artifact always drops ".github", which broke mirrored .github folders.
       - name: Pack site
         run: tar --dereference --hard-dereference -cf "$RUNNER_TEMP/artifact.tar" -C site .
 
