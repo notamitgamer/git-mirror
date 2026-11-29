@@ -97,6 +97,14 @@ jobs:
       - uses: actions/configure-pages@v6
 
       # Packed by hand: upload-pages-artifact always drops ".github", which broke mirrored .github folders.
+      # GitHub Pages sites are limited to 1 GB.
+      - name: Report site size
+        run: |
+          mb=$(du -sm --apparent-size site | cut -f1)
+          tags=$(du -scm --apparent-size site/*/at 2>/dev/null | tail -n1 | cut -f1)
+          echo "SITESIZE total=${mb}MB tag-file-browsing=${tags:-0}MB"
+          if [ "$mb" -gt 800 ]; then echo "::warning title=Site is large::${mb} MB of 1024. Lower the MIRROR_TAG_FILES or MIRROR_BRANCHES variable."; fi
+
       - name: Pack site
         run: tar --dereference --hard-dereference -cf "$RUNNER_TEMP/artifact.tar" -C site .
 
