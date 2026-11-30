@@ -80,7 +80,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Archive is failing"
-          number=$(gh issue list --state open --author "app/github-actions" --json number,title -q ".[] | select(.title==\"$title\") | .number" | head -n1)
+          number=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" -q ".[] | select(.title==\"$title\" and .user.login==\"github-actions[bot]\") | .number" | head -n1)
           if [ "$STATUS" = failure ] && [ -z "$number" ]; then
             gh issue create --title "$title" --body "@${{ github.repository_owner }} the backup did not complete. Earlier copies are untouched. Run: $RUN"
           elif [ "$STATUS" = success ] && [ -n "$number" ]; then
