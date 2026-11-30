@@ -65,9 +65,12 @@ def git(*a):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     if OWNER_TOKEN:   # passed through the environment so it is never in a command line or a saved config
         basic = base64.b64encode(f"x-access-token:{OWNER_TOKEN}".encode()).decode()
-        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
-                   GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}")
-    p = subprocess.run(["git", *a], capture_output=True, text=True, env=env)
+        # the empty first value drops any login already configured, or GitHub receives two and refuses
+        key = "http.https://github.com/.extraheader"
+        env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0=key, GIT_CONFIG_VALUE_0="",
+                   GIT_CONFIG_KEY_1=key, GIT_CONFIG_VALUE_1=f"AUTHORIZATION: basic {basic}")
+    # run outside this checkout, so the login actions/checkout saved here is not picked up
+    p = subprocess.run(["git", *a], capture_output=True, text=True, env=env, cwd=tempfile.gettempdir())
     if p.returncode:
         raise RuntimeError(f"git {a[0]} failed: {p.stderr[-300:]}")
     return p.stdout

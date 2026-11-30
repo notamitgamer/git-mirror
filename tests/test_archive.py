@@ -110,5 +110,13 @@ public_text = "\n".join(lines) + open(archive.STATUS).read()
 check(any(p.startswith("bob/topsecret/bundles/") for p in bucket.store), "private repositories are saved")
 check("secret" not in public_text and "nowhere" not in public_text, "private names never appear in logs or the report")
 check(json.load(open(archive.STATUS))["private"] == 2, "report counts private repositories")
+# only one login may reach GitHub, even when one is already configured
+seen = {}
+real_run = subprocess.run
+archive.subprocess.run = lambda cmd, **kw: seen.update(kw) or real_run(["git", "version"], capture_output=True, text=True)
+archive.git("version")
+archive.subprocess.run = real_run
+env = seen["env"]
+check(env["GIT_CONFIG_VALUE_0"] == "" and env["GIT_CONFIG_VALUE_1"].startswith("AUTHORIZATION: basic ") and seen["cwd"] != os.getcwd(), "one login only")
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)
