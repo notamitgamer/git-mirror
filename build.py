@@ -1810,7 +1810,7 @@ def backups_html(b, mirrored, now):
     section = lambda title, body, empty: f'<h2 class="sec">{title}</h2><div class="ftable blist">{body or f"<div class=empty>{empty}</div>"}</div>'
     about = ('<section class="card bpad"><h3>How it works</h3><p>Every 6 hours each repository (except excluded ones) is saved to a private '
              'storage bucket: full history as a git bundle, issues and release notes, and release files. Copies are only ever added. '
-             'To restore, run <code>python restore.py name</code>.</p></section>')
+             f'To restore, run <code>curl -fsSL {esc(CFG["base"])}/restore.py | python3 - name</code>.</p></section>')
     return (f'<div class="bgrid">{top}</div>{meter}{section("Incidents", "".join(map(run_row, incidents)), "No incidents recorded.")}'
             f'{section("Repositories", rows, "Nothing stored yet.")}{section("Recent runs", "".join(map(run_row, runs[:30])), "No runs yet.")}{about}')
 
@@ -1826,14 +1826,13 @@ def repo_backup_html(name, entry):
         return (f'<p class="mu">{label}</p><div class="cp"><input readonly value="{esc(text)}" aria-label="{esc(label)}">'
                 f'<button type="button" class="ib" data-copy="{esc(text)}" aria-label="Copy">{icon("copy")}{icon("check", "ck")}</button></div>')
 
-    env = "" if bucket == "notamitgamer/git-archive" else f"ARCHIVE_BUCKET={bucket} "
-    cmds = command("1. Set up once", "git clone https://github.com/" + SELF_REPO + " && cd " + SELF_REPO.split("/")[-1]
-                   + " && pip install -r requirements-archive.txt && python restore.py login")
-    cmds += command("Clone the newest copy", f"{env}python restore.py {name}")
+    run = f"curl -fsSL {CFG['base']}/restore.py | " + ("" if bucket == "notamitgamer/git-archive" else f"ARCHIVE_BUCKET={bucket} ") + "python3 -"
+    cmds = ""
+    cmds += command("Clone the newest copy", f"{run} {name}")
     if dates:
-        cmds += command("Clone the newest copy made on or before a date", f"{env}python restore.py {name} {dates[-1]}")
-    cmds += command("List every stored file", f"{env}python restore.py files {name}")
-    cmds += command("Download everything stored for this repository", f"{env}python restore.py download {name}")
+        cmds += command("Clone the newest copy made on or before a date", f"{run} {name} {dates[-1]}")
+    cmds += command("List every stored file", f"{run} files {name}")
+    cmds += command("Download everything stored for this repository", f"{run} download {name}")
     stat = lambda label, value: f'<div class="card bstat"><span class="mu">{label}</span><b>{value}</b></div>'
     total = sum(size for _, size in paths)
     kinds = {k: [p for p in paths if p[0].startswith(k + "/")] for k in ("bundles", "metadata", "releases")}
@@ -1845,7 +1844,7 @@ def repo_backup_html(name, entry):
         rows = ""
         for path, size in sorted(items, reverse=True):
             file = path.split("/")[-1]
-            get = f"{env}python restore.py get {name} {shlex.quote(path)}"
+            get = f"{run} get {name} {shlex.quote(path)}"
             if kind == "bundles":
                 get += f" && git clone {file} {name}-{file[:10]}"
             label = file[:10] if kind != "releases" else "/".join(path.split("/")[1:])
@@ -1854,7 +1853,7 @@ def repo_backup_html(name, entry):
                      f'<button type="button" class="ib" data-copy="{esc(get)}" aria-label="Copy command">{icon("copy")}{icon("check", "ck")}</button></div></div>')
         size = human_size(sum(s for _, s in items))
         sections += f'<h2 class="sec">{titles[kind]} <em>{len(items)} · {size}</em></h2><div class="ftable">{rows or "<div class=empty>None.</div>"}</div>'
-    note = ('<p class="mu">The storage is private, so these commands work only for its owner. A new copy is added only when something changed, '
+    note = ('<p class="mu">Each command is complete on its own and needs Python and git. The storage is private, so only its owner can run them: the first time, it asks for an access token. A new copy is added only when something changed, '
             'and none is deleted. See <a href="/~backups/">all backups and runs</a>.</p>')
     return f'<section class="card bpad bcmds"><h3>Get it back</h3>{cmds}</section>{note}<div class="bgrid">{top}</div>{sections}'
 
@@ -1950,6 +1949,7 @@ def main():
     write(os.path.join(SITE, "style.css"), minify_css(css))
     write(os.path.join(SITE, "app.js"), js)
     write(os.path.join(SITE, ".nojekyll"), "")
+    shutil.copy(os.path.join(ROOT, "restore.py"), os.path.join(SITE, "restore.py"))   # for `curl ... | python3 -`
 
     base = detect_base()
     prefix = urllib.parse.urlparse(base).path.rstrip("/")

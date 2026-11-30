@@ -151,10 +151,13 @@ To turn it on:
 
 `ARCHIVE_EXCLUDE` skips repositories. Without a bucket the workflow does nothing.
 
-The site gets a **Backups** tab (storage used and left, per-repository copies, runs and incidents), read from a small\nreport the workflow publishes on the `status` branch. Set `ARCHIVE_LIMIT_GB` if your storage limit is not 100 GB.\n\n**Private repositories** are included when the secret `ARCHIVE_GH_TOKEN` holds a fine-grained token for all your
+The site gets a **Backups** tab (storage used and left, per-repository copies, runs and incidents), read from a small
+report the workflow publishes on the `status` branch. Set `ARCHIVE_LIMIT_GB` if your storage limit is not 100 GB.
+
+**Private repositories** are included when the secret `ARCHIVE_GH_TOKEN` holds a fine-grained token for all your
 repositories with read-only *Contents*, *Issues* and *Pull requests*. Their names are kept out of the logs and the site.
 
-Restore with `python restore.py <name> [YYYY-MM-DD]` (after `hf auth login`), or download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
+Restore with `curl -fsSL <your site>/restore.py | python3 - <name> [YYYY-MM-DD]` (it asks for an access token the first time), or download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
 summaries, repository settings and secrets.
 
 ## Run it locally
