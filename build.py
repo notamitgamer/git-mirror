@@ -520,6 +520,33 @@ THEME_BOOT = ("<script>try{var t=localStorage.getItem('theme'),o=t&&document.que
               "if(o&&o.indexOf(t)>=0)document.documentElement.dataset.theme=t}catch(e){}</script>")
 
 
+# what each color in assets/themes.json is for
+COLOR_ROLES = {"bg": "Page background", "bg2": "Cards and bars", "bg3": "Hover and chips", "bd": "Borders", "tx": "Text",
+               "mu": "Muted text", "ac": "Accent and links", "on": "Text on accent", "ok": "Success", "bad": "Error",
+               "warn": "Warning", "info": "Info", "purple": "Purple", "orange": "Orange", "codebg": "Code background",
+               "comment": "Code: comments", "keyword": "Code: keywords", "string": "Code: strings", "number": "Code: numbers",
+               "func": "Code: functions", "type": "Code: types", "operator": "Code: operators"}
+
+
+def themes_page(themes):
+    """Every theme with all of its colors; tapping one copies its code."""
+    groups = {}
+    for t in themes:
+        groups.setdefault(t.get("group", "Other"), []).append(t)
+    out = '<h1 class="th-title">Themes</h1><p class="mu">Every color used by this site. Tap a color to copy its code.</p>'
+    for group, items in groups.items():
+        out += f'<h2 class="sec">{esc(group)} <em>{len(items)}</em></h2>'
+        for t in items:
+            swatches = "".join(
+                f'<button type="button" class="sw" data-copy="{esc(v)}" title="Copy {esc(v)}"><i style="background:{esc(v)}"></i>'
+                f'<span><b>{esc(v)}</b><small>{esc(COLOR_ROLES.get(k, k))}</small><small>--{esc(k)}</small></span></button>'
+                for k, v in t["colors"].items())
+            every = "\n".join(f"--{k}: {v};" for k, v in t["colors"].items())
+            out += (f'<section class="card theme" id="{esc(t["id"])}"><h3>{esc(t["name"])} <span class="mu">{esc(t["id"])} · {esc(t["scheme"])}</span>'
+                    f'<button type="button" class="sw all" data-copy="{esc(every)}">Copy all</button></h3><div class="swatches">{swatches}</div></section>')
+    return layout("Themes · git", f'<div class="wrap"><div class="col">{out}</div></div>', path="/~themes/", cls="p-refs")
+
+
 def theme_options(themes):
     groups = {}
     for t in themes:
@@ -531,7 +558,7 @@ def theme_options(themes):
 def github_link(path):
     """The GitHub page that corresponds to a page of the mirror."""
     parts = path.strip("/").split("/")
-    if not parts[0] or parts[0] in ("~repos", "~backups", "404.html"):
+    if not parts[0] or parts[0] in ("~repos", "~backups", "~themes", "404.html"):
         return f"https://github.com/{q(USER)}" + ("?tab=repositories" if parts[0] == "~repos" else "")
     url, rest, ref = f"https://github.com/{q(USER)}/{q(parts[0])}", parts[1:], "HEAD"
     if len(rest) > 1 and rest[0] == "branch":
@@ -620,6 +647,8 @@ def page_about(path):
         return f"{USER}'s profile and public repositories"
     if parts[0] == "~backups":
         return f"Backup status of {USER}'s repositories"
+    if parts[0] == "~themes":
+        return "Every theme and its color codes"
     if parts[0] == "~repos":
         return f"All of {USER}'s public repositories"
     repo, kind, rest = f"{USER}/{parts[0]}", (parts[1] if len(parts) > 1 else ""), "/".join(parts[2:])
@@ -659,7 +688,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
     plain_desc = desc or page_about(path)
     desc = esc(plain_desc)
     repo = path.strip("/").split("/")[0]
-    if repo in ("~repos", "~backups", "404.html"):
+    if repo in ("~repos", "~backups", "~themes", "404.html"):
         repo = ""
     og, embed = f"{base}/icon-512.png", ""
     if path != "/404.html":
@@ -712,7 +741,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
 </main>
 <footer class="foot"><div class="wrap">
 <span><a href="https://github.com/{esc(USER)}" rel="noopener">@{esc(USER)}</a>&rsquo;s public repositories, {'mirrored and <a href="/~backups/">backed up</a>' if CFG.get("backups") else "mirrored from GitHub"}</span>
-<span><a href="https://github.com/{esc(SELF_REPO)}" rel="noopener">Source</a> · <a href="/feed.xml" data-nopjax>Feed</a> · <a href="/last_commit" data-nopjax>Build info</a></span>
+<span><a href="https://github.com/{esc(SELF_REPO)}" rel="noopener">Source</a> · <a href="/~themes/">Themes</a> · <a href="/feed.xml" data-nopjax>Feed</a> · <a href="/last_commit" data-nopjax>Build info</a></span>
 </div></footer>
 <div id="stale" class="offline" role="status" hidden></div>
 <div id="offline" class="offline" role="status" hidden>You are offline. This is a saved copy and may be out of date.</div>
@@ -2025,6 +2054,7 @@ def main():
     write(page_file("/~repos/"), listing)
     if backups:
         write(page_file("/~backups/"), backups)
+    write(page_file("/~themes/"), themes_page(themes))
     names = [m["name"] for m in built]
     write(os.path.join(SITE, "feed.xml"), feed_xml(base, names, recent_commits(names, profile, 30), now))
     write(os.path.join(SITE, "404.html"), layout("Not found · git", '<div class="wrap"><div class="empty big"><h1>404</h1><p>That page does not exist in the mirror.</p><p><a class="btn pri" href="/~repos/">Browse repositories</a></p></div></div>', path="/404.html", noindex=True))

@@ -431,3 +431,13 @@ pre:not(.ln):not(.code):not(.cbody) { white-space: pre-wrap; }
 .sec em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--mu); }
 .bcmds + p { margin-top: 10px; }
 input::placeholder { letter-spacing: -.06em; }
+/* themes page */
+.th-title { margin: 16px 0 4px; font-size: 22px; }
+.theme { margin-top: 14px; } .theme h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.theme h3 .mu { font-weight: 400; font-size: 12px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 10px; }
+.sw { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--bd); border-radius: var(--r); background: none; text-align: left; cursor: pointer; min-width: 0; }
+.sw i { flex: none; width: 34px; height: 34px; border-radius: 4px; border: 1px solid var(--bd); }
+.sw span { display: flex; flex-direction: column; min-width: 0; } .sw b { font: 600 12px var(--mono); } .sw small { font-size: 10px; color: var(--mu); }
+.sw.all { margin-left: auto; padding: 2px 10px; font-size: 12px; }
+.sw.done { border-color: var(--ok); } .sw.done b::after { content: " ✓"; color: var(--ok); } .sw.all.done::after { content: "✓"; color: var(--ok); }

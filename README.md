@@ -73,7 +73,7 @@ and an `Authorization: Bearer <token>` header (fine-grained token, this reposito
 
 * **Themes:** Noir Pink (default), GitHub Dark and Light, Rosé Pine (with Moon and Dawn), Catppuccin (Mocha,
   Macchiato, Frappé, Latte), Tokyo Night, Nord, two colour-blind friendly themes, High contrast and "Follow system".
-  Add one in `assets/themes.json`. System fonts only, no frameworks.
+  Add one in `assets/themes.json`. Every color is listed on the site's `/~themes/` page. Noto Sans Mono and JetBrains Mono, served from the site; no frameworks.
 * **Instant navigation:** links are prefetched and pages swap in place, while back/forward, new tab and
   browsing without JavaScript still work.
 * **Reading:** copy buttons on code blocks, contents lists on long READMEs, GitHub alerts (`[!NOTE]`, `[!TIP]` and

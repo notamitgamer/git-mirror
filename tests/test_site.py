@@ -132,7 +132,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 
 
-PAGES = ["", "~repos/", "~backups/", "demo/backup/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",
+PAGES = ["", "~repos/", "~backups/", "~themes/", "demo/backup/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",
          "demo/issues/1/", "demo/branch/feat~x/", "demo/tree/.github/", LONG + "/"]
 
 with sync_playwright() as p:
