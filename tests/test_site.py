@@ -58,7 +58,9 @@ def api(path):
                 {**base, "name": LONG, "language": "Rust", "fork": True, "has_issues": False}]
     if "contents/archive.json" in path:
         report = {"updated": 1767225600, "ok": False, "bytes": 5_000_000, "files": 9, "limit_bytes": 10**11, "removed": 1,
-                  "repos": [{"name": "demo", "bytes": 4_000_000, "bundles": 2, "details": 1, "assets": 3, "last": "2026-01-01", "failed": True}],
+                  "repos": [{"name": "demo", "bytes": 4_000_000, "bundles": 2, "details": 1, "assets": 3, "last": "2026-01-01", "failed": True,
+                             "paths": [["bundles/2026-01-01-abc.bundle", 4000], ["metadata/2026-01-01-def.json", 200], ["releases/v1/7-a-very-long-release-file-name-for-testing.tar.gz", 900]]}],
+                  "bucket": "bob/vault", "user": "bob",
                   "runs": [{"ts": 1767225600, "ok": False, "saved": 0, "failed": ["demo"], "bytes": 5, "url": "https://example.com", "note": ""}]}
         return {"content": base64.b64encode(json.dumps(report).encode()).decode()}
     if path.endswith("/pages"):
@@ -130,7 +132,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 
 
-PAGES = ["", "~repos/", "~backups/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",
+PAGES = ["", "~repos/", "~backups/", "demo/backup/", "demo/", "demo/blob/app.py/", "demo/commits/", "demo/branches/", "demo/tags/", "demo/tag/v1/", "demo/tag/release~2/", "demo/issues/",
          "demo/issues/1/", "demo/branch/feat~x/", "demo/tree/.github/", LONG + "/"]
 
 with sync_playwright() as p:

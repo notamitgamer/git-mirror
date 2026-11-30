@@ -55,7 +55,7 @@ jobs:
           # earlier runs, so the report keeps its history
           if git fetch -q --depth 1 origin status 2>/dev/null; then git show FETCH_HEAD:archive.json > "$ARCHIVE_STATUS" || true; fi
           pip install -r requirements-archive.txt
-          env -u GH_TOKEN -u ARCHIVE_GH_TOKEN -u HF_OIDC_RESOURCE python tests/test_archive.py
+          env -u GH_TOKEN -u ARCHIVE_GH_TOKEN -u HF_OIDC_RESOURCE -u ARCHIVE_STATUS python tests/test_archive.py
           python archive.py
 
       # The Backups tab on the site reads this. One commit, replaced each run, on a branch of its own.

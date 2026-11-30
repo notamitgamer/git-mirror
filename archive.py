@@ -168,7 +168,8 @@ def describe(name, files, failed):
     bundles = [p for p in files if p.startswith("bundles/")]
     return {"name": name, "bytes": sum(files.values()), "bundles": len(bundles),
             "details": sum(p.startswith("metadata/") for p in files), "assets": sum(p.startswith("releases/") for p in files),
-            "last": max((p.split("/")[1][:10] for p in bundles), default=""), "failed": failed}
+            "last": max((p.split("/")[1][:10] for p in bundles), default=""), "failed": failed,
+            "paths": sorted([p, size] for p, size in files.items())[-600:]}
 
 
 def write_status(bucket, repos, saved, failed, note=""):
@@ -181,7 +182,7 @@ def write_status(bucket, repos, saved, failed, note=""):
     except (OSError, ValueError):
         old = {}
     now = int(datetime.now(timezone.utc).timestamp())
-    report = {**old, "updated": now, "ok": not (failed or note), "limit_bytes": int(LIMIT_GB * 1000**3)}
+    report = {**old, "bucket": BUCKET, "user": USER, "updated": now, "ok": not (failed or note), "limit_bytes": int(LIMIT_GB * 1000**3)}
     try:
         report["bytes"], report["files"] = bucket.totals()
         if repos:

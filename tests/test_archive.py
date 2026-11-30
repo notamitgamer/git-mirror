@@ -60,6 +60,7 @@ def pages(path):
 
 archive.USER, archive.EXCLUDE, archive.pages = "bob", {"skipped"}, pages
 archive.BUCKET = "pretend/bucket"
+archive.STATUS = ""   # never the real report, even when the workflow has set one
 # the pretend runs must not put error or warning marks on the real workflow run
 archive.log = lambda *a: print("  (test)", *(str(x).replace("::", "") for x in a))
 archive.clone_url = lambda name: SOURCE

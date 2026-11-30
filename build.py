@@ -540,6 +540,10 @@ def github_link(path):
     if not rest:
         return url
     kind, tail = rest[0], q("/".join(rest[1:]))
+    if kind == "backup":
+        return url
+    if kind == "backup":
+        return url
     if kind in ("tree", "blob"):
         return f"{url}/{kind}/{ref}/{tail}"
     if kind == "commits":
@@ -622,6 +626,7 @@ def page_about(path):
              "commit": f"Commit {rest[:7]} in {repo}", "releases": f"Releases of {repo}", "tags": f"Tags of {repo}",
              "branches": f"Branches of {repo}", "branch": f"Another branch of {repo}",
              "issues": f"Issue #{rest} in {repo}" if rest else f"Issues of {repo}",
+             "backup": f"Backup of {repo}",
              "pulls": f"Pull request #{rest} in {repo}" if rest else f"Pull requests of {repo}"}
     return words.get(kind, f"Repository {repo}")
 
@@ -750,6 +755,8 @@ def repo_head(meta, active, counts):
     ]
     d = meta.get("discussions") or {}
     has = {"issues": d.get("issues"), "pulls": d.get("pulls"), "releases": meta.get("releases")}
+    if meta.get("backup"):
+        tabs.append(("backup", f"/{q(repo)}/backup/", "box", "Backup", None))
     tabs = [t for t in tabs if t[0] == active or t[0] not in has or has[t[0]]]
     tabs_html = "".join(
         f'<a class="tab{" on" if k == active else ""}" href="{h}">{icon(ic)}<span>{lab}</span>'
@@ -1656,6 +1663,10 @@ def render_repo(meta, bare, out_dir):
         write(page_file(f"/{name}/tag/{seg}/"), layout(f"{rel['name'] if rel else t['name']} · {USER}/{name}", main, path=f"/{name}/tag/{seg}/",
                                                        desc=about or f"Tag {t['name']} of {USER}/{name}", buttons=downloads))
 
+    if meta.get("backup"):
+        main = f'{rh("backup")}<div class="wrap"><div class="col">{repo_backup_html(name, meta["backup"])}</div></div>'
+        write(page_file(f"/{name}/backup/"), layout(f"Backup · {USER}/{name}", main, path=f"/{name}/backup/", cls="p-refs"))
+
     for kind, label, items in (("b", "branches", branches), ("t", "tags", tags)):
         main = f'{rh(label)}<div class="wrap"><div class="col"><h2 class="sec">{label.capitalize()}</h2><div class="ftable refs">{ref_rows(items, kind)}</div></div></div>'
         write(page_file(f"/{name}/{label}/"), layout(f"{label.capitalize()} · {USER}/{name}", main, path=f"/{name}/{label}/", cls="p-refs"))
@@ -1679,8 +1690,9 @@ def build_one(meta, prev_key):
         retry(lambda: sync_repo(name, bare))
         head = git(bare, "rev-parse", "HEAD", check=False).strip()
         refs = git(bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags")
-        meta = {**meta, "releases": fetch_releases(name), **fetch_extras(name), "discussions": fetch_discussions(meta)}
-        sig = {"v": CFG["src"], "base": CFG["base"], "head": head, "refs": refs, "releases": meta["releases"], "discussions": meta["discussions"],
+        meta = {**meta, "releases": fetch_releases(name), **fetch_extras(name), "discussions": fetch_discussions(meta),
+                "backup": CFG.get("backups", {}).get(name)}
+        sig = {"backup": meta["backup"], "v": CFG["src"], "base": CFG["base"], "head": head, "refs": refs, "releases": meta["releases"], "discussions": meta["discussions"],
                "contributors": meta["contributors"], "deployments": meta["deployments"], "branches": MAX_BRANCHES,
                "meta": {k: meta.get(k) for k in ("language", "description", "stargazers_count", "forks_count", "topics", "homepage", "fork", "archived", "license", "default_branch")}}
         key = hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()
@@ -1777,29 +1789,74 @@ def backups_html(b, mirrored, now):
     stat = lambda label, value: f'<div class="card bstat"><span class="mu">{label}</span><b>{value}</b></div>'
     top = "".join((stat("Last backup", timetag(b["updated"])), stat("Repositories", len(repos) + b.get("private", 0)), stat("Private (names hidden)", b.get("private", 0)), stat("Files stored", b.get("files", 0)),
                    stat("Used", human_size(used)), stat("Left", human_size(max(limit - used, 0))), stat("Removed, still kept", b.get("removed", 0))))
-    meter = (f'<section class="card"><h3>Storage {state}</h3><meter min="0" max="100" value="{percent:.2f}" class="bmeter"></meter>'
+    meter = (f'<section class="card bpad"><h3>Storage {state}</h3><meter min="0" max="100" value="{percent:.2f}" class="bmeter"></meter>'
              f'<p class="mu">{human_size(used)} of {human_size(limit)} ({percent:.2f}%). The limit is the plan\'s stated figure, not read from Hugging Face.</p></section>')
     rows = ""
     for r in sorted(repos, key=lambda r: -r["bytes"]):
-        name = f'<a class="rn2" href="/{q(r["name"])}/"><span>{esc(r["name"])}</span></a>' if r["name"] in mirrored else f'<span class="rn2"><span>{esc(r["name"])}</span></span>'
+        name = f'<a class="bw" href="/{q(r["name"])}/backup/"><span>{esc(r["name"])}</span></a>' if r["name"] in mirrored else f'<span class="bw">{esc(r["name"])}</span>'
         mark = '<span class="badge warn">Failed</span>' if r.get("failed") else ""
-        rows += (f'<div class="rr">{name}{mark}<span class="bmore mu">{r["bundles"]} code {"copy" if r["bundles"] == 1 else "copies"}'
-                 + f' · {plural(r["details"], "detail snapshot")} · {plural(r["assets"], "release file")} · last change {esc(r["last"] or "never")}</span>'
-                 f'<b>{human_size(r["bytes"])}</b></div>')
+        rows += (f'<div class="brow"><div class="b1">{name}{mark}<b>{human_size(r["bytes"])}</b></div><div class="b2 mu">'
+                 f'{r["bundles"]} code {"copy" if r["bundles"] == 1 else "copies"} · {plural(r["details"], "detail snapshot")} · '
+                 f'{plural(r["assets"], "release file")} · last change {esc(r["last"] or "never")}</div></div>')
 
     def run_row(r):
-        what = r.get("note") or (f'Failed: {", ".join(r["failed"])}' if r.get("failed") else f'{plural(r.get("saved", 0), "new file")}')
+        what = r.get("note") or (f'Failed: {", ".join(r["failed"])}' if r.get("failed") else f'{plural(r.get("saved", 0), "new file") + " saved"}')
         link = f'<a href="{esc(r["url"])}" rel="noopener">Log</a>' if str(r.get("url", "")).startswith("https://") else ""
-        return (f'<div class="rr"><span class="badge {"ok" if r["ok"] else "warn"}">{"OK" if r["ok"] else "Incident"}</span>'
-                f'<span class="bmore">{esc(what)}</span><span class="mu">{timetag(r["ts"])} · {human_size(r.get("bytes", 0))}</span>{link}</div>')
+        return (f'<div class="brow"><div class="b1"><span class="badge {"ok" if r["ok"] else "warn"}">{"OK" if r["ok"] else "Incident"}</span>'
+                f'<span class="bw">{esc(what)}</span>{link}</div><div class="b2 mu">{timetag(r["ts"])} · {human_size(r.get("bytes", 0))} stored</div></div>')
 
     incidents = [r for r in runs if not r["ok"]]
     section = lambda title, body, empty: f'<h2 class="sec">{title}</h2><div class="ftable blist">{body or f"<div class=empty>{empty}</div>"}</div>'
-    about = ('<section class="card"><h3>How it works</h3><p>Every 6 hours each repository (except excluded ones) is saved to a private '
+    about = ('<section class="card bpad"><h3>How it works</h3><p>Every 6 hours each repository (except excluded ones) is saved to a private '
              'Hugging Face bucket: full history as a git bundle, issues and release notes, and release files. Copies are only ever added. '
              'To restore, run <code>python restore.py name</code>.</p></section>')
     return (f'<div class="bgrid">{top}</div>{meter}{section("Incidents", "".join(map(run_row, incidents)), "No incidents recorded.")}'
             f'{section("Repositories", rows, "Nothing stored yet.")}{section("Recent runs", "".join(map(run_row, runs[:30])), "No runs yet.")}{about}')
+
+
+def repo_backup_html(name, entry):
+    """Everything stored for one repository, with the commands to get it back."""
+    bucket, user = entry["bucket"], entry["user"]
+    base = f"hf://buckets/{bucket}/{user}/{name}"
+    paths = entry.get("paths") or []
+    bundles = sorted((p for p in paths if p[0].startswith("bundles/")), reverse=True)
+    dates = sorted(p[0].split("/")[1][:10] for p in bundles)
+
+    def command(label, text):
+        return (f'<p class="mu">{label}</p><div class="cp"><input readonly value="{esc(text)}" aria-label="{esc(label)}">'
+                f'<button type="button" class="ib" data-copy="{esc(text)}" aria-label="Copy">{icon("copy")}{icon("check", "ck")}</button></div>')
+
+    env = "" if bucket == "notamitgamer/git-archive" else f"ARCHIVE_BUCKET={bucket} "
+    cmds = command("1. Set up once", "git clone https://github.com/" + SELF_REPO + " && cd " + SELF_REPO.split("/")[-1]
+                   + " && pip install -r requirements-archive.txt && hf auth login")
+    cmds += command("Clone the newest copy", f"{env}python restore.py {name}")
+    if dates:
+        cmds += command("Clone the newest copy made on or before a date", f"{env}python restore.py {name} {dates[-1]}")
+    cmds += command("List every stored file", f"hf buckets ls {bucket}/{user}/{name} -R -h")
+    cmds += command("Download everything stored for this repository", f"hf buckets sync {base} ./{name}-backup")
+    stat = lambda label, value: f'<div class="card bstat"><span class="mu">{label}</span><b>{value}</b></div>'
+    total = sum(size for _, size in paths)
+    kinds = {k: [p for p in paths if p[0].startswith(k + "/")] for k in ("bundles", "metadata", "releases")}
+    top = "".join((stat("Code copies", len(bundles)), stat("First copy", dates[0] if dates else "none"),
+                   stat("Newest copy", dates[-1] if dates else "none"), stat("Files", len(paths)), stat("Storage", human_size(total))))
+    titles = {"bundles": "Code copies (full history)", "metadata": "Details: issues, comments and release notes", "releases": "Release files"}
+    sections = ""
+    for kind, items in kinds.items():
+        rows = ""
+        for path, size in sorted(items, reverse=True):
+            file = path.split("/")[-1]
+            get = f"hf buckets cp {base}/{path} {file}"
+            if kind == "bundles":
+                get += f" && git clone {file} {name}-{file[:10]}"
+            label = file[:10] if kind != "releases" else "/".join(path.split("/")[1:])
+            rows += (f'<div class="brow"><div class="b1"><span>{esc(label)}</span><b>{human_size(size)}</b></div>'
+                     f'<div class="b2 mu">{esc(path)}</div><div class="cp"><input readonly value="{esc(get)}" aria-label="Command">'
+                     f'<button type="button" class="ib" data-copy="{esc(get)}" aria-label="Copy command">{icon("copy")}{icon("check", "ck")}</button></div></div>')
+        size = human_size(sum(s for _, s in items))
+        sections += f'<h2 class="sec">{titles[kind]} <em>{len(items)} · {size}</em></h2><div class="ftable">{rows or "<div class=empty>None.</div>"}</div>'
+    note = ('<p class="mu">The bucket is private, so these commands work only for its owner. A new copy is added only when something changed, '
+            'and none is deleted. See <a href="/~backups/">all backups and runs</a>.</p>')
+    return f'<section class="card bpad bcmds"><h3>Get it back</h3>{cmds}</section>{note}<div class="bgrid">{top}</div>{sections}'
 
 
 def home_page(repos, profile, built_at, extras=None, commits=(), backup=None):
@@ -1917,6 +1974,10 @@ def main():
         profile = json.load(open(pf)) if os.path.exists(pf) else {}
     log(f"{len(repos)} repositories (excluding {sorted(EXCLUDE)})")
 
+    backup = fetch_backup_status()
+    CFG["backups"] = {r["name"]: {**{k: v for k, v in r.items() if k != "failed"}, "bucket": backup["bucket"], "user": backup["user"]}
+                      for r in (backup or {}).get("repos", []) if backup.get("bucket") and "paths" in r}
+
     mp = os.path.join(CACHE, "manifest.json")
     manifest = json.load(open(mp)) if os.path.exists(mp) else {}
     results = []
@@ -1959,7 +2020,7 @@ def main():
     CARDS[""] = save_card("", "Git mirror", profile.get("name") or USER, profile.get("bio") or "",
                           "  ·  ".join((f"@{USER}", f"{len(built)} {'repository' if len(built) == 1 else 'repositories'}", plural(stars, "star"))))
     overview, listing, backups = home_page(built, profile, now, fetch_home_extras(), recent_commits([m["name"] for m in built], profile),
-                                           fetch_backup_status())
+                                           backup)
     write(os.path.join(SITE, "index.html"), overview)
     write(page_file("/~repos/"), listing)
     if backups:
