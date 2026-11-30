@@ -412,3 +412,9 @@ pre:not(.ln):not(.code):not(.cbody) { white-space: pre-wrap; }
 }
 .i.star { color: var(--star); }
 .chips span { color: var(--chip); }
+
+/* backups tab */
+.bgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0; }
+.bstat { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; } .bstat b { font-size: 18px; }
+.bmeter { width: 100%; height: 14px; }
+.blist .rr { flex-wrap: wrap; } .blist .bmore { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }

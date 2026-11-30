@@ -137,7 +137,7 @@ GitHub Pages sites are limited to **1 GB**. Each run prints the size (`SITESIZE`
 
 ## Archive (optional)
 
-`archive.py`, run daily by `.github/workflows/archive.yml`, backs up the public repositories into a **private**
+`archive.py`, run every 6 hours by `.github/workflows/archive.yml`, backs up your repositories into a **private**
 [Hugging Face bucket](https://huggingface.co/docs/hub/storage-buckets): full history as a `git bundle`, release
 notes, issues and comments as JSON, and release files. It only adds files, so earlier copies survive a deleted or
 force-pushed repository. It refuses to upload to a public bucket.
@@ -151,7 +151,10 @@ To turn it on:
 
 `ARCHIVE_EXCLUDE` skips repositories. Without a bucket the workflow does nothing.
 
-To restore, download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
+The site gets a **Backups** tab (storage used and left, per-repository copies, runs and incidents), read from a small\nreport the workflow publishes on the `status` branch. Set `ARCHIVE_LIMIT_GB` if your storage limit is not 100 GB.\n\n**Private repositories** are included when the secret `ARCHIVE_GH_TOKEN` holds a fine-grained token for all your
+repositories with read-only *Contents*, *Issues* and *Pull requests*. Their names are kept out of the logs and the site.
+
+Restore with `python restore.py <name> [YYYY-MM-DD]` (after `hf auth login`), or download a bundle and run `git clone <file>.bundle`. Not included: Git LFS files, wikis, PR review
 summaries, repository settings and secrets.
 
 ## Run it locally

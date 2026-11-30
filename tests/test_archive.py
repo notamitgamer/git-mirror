@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the archive against a local repository and a pretend bucket (no network)."""
+import json
 import os
 import subprocess
 import sys
@@ -37,8 +38,11 @@ class Bucket:
     def is_private(self):
         return self.private
 
+    def totals(self):
+        return sum(map(len, self.store.values())), len(self.store)
+
     def files(self, prefix):
-        return {p[len(prefix):] for p in self.store if p.startswith(prefix)}
+        return {p[len(prefix):]: len(v) for p, v in self.store.items() if p.startswith(prefix)}
 
     def add(self, source, dest):
         assert dest not in self.store, "an existing file was overwritten"
@@ -86,5 +90,25 @@ for i, path in enumerate(bundles):
     subprocess.run(["git", "clone", "-q", file, out], check=True, capture_output=True)
     restored.append(open(os.path.join(out, "file")).read())
 check(sorted(restored) == ["one", "two"], "both copies restore with git clone")
+archive.STATUS = os.path.join(TMP, "status.json")
+bucket.store["bob/gone/bundles/2026-01-01-x.bundle"] = b"old"
+archive.run(bucket)
+archive.run(Bucket(private=False))
+report = json.load(open(archive.STATUS))
+check(len(report["runs"]) == 2 and not report["ok"] and report["runs"][1]["ok"] and report["removed"] == 1, "report keeps a history")
+check(report["repos"][0]["bundles"] == 2 and "gone" not in json.dumps(report), "report counts copies and never names removed repositories")
+# private repositories are saved, but their names never reach the log or the report
+lines = []
+archive.log = lambda *a: lines.append(" ".join(map(str, a)))
+archive.OWNER_TOKEN = "t"
+owner = {"owner": {"login": "bob"}}
+archive.pages = lambda path: [{"name": "demo", **owner}, {"name": "topsecret", "private": True, **owner},
+                              {"name": "brokensecret", "private": True, **owner}] if path.startswith("/user/") else []
+archive.clone_url = lambda name: "/nowhere/" + name if name == "brokensecret" else SOURCE
+archive.run(bucket)
+public_text = "\n".join(lines) + open(archive.STATUS).read()
+check(any(p.startswith("bob/topsecret/bundles/") for p in bucket.store), "private repositories are saved")
+check("secret" not in public_text and "nowhere" not in public_text, "private names never appear in logs or the report")
+check(json.load(open(archive.STATUS))["private"] == 2, "report counts private repositories")
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

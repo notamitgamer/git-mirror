@@ -8,6 +8,7 @@ For each repository:  <user>/<repo>/bundles/<date>-<id>.bundle   full history, e
 Nothing in the bucket is ever deleted or overwritten. A new copy is added only when something changed,
 so a repository that is removed or force-pushed keeps its earlier copies. Restore: git clone <file>.bundle
 """
+import base64
 import hashlib
 import json
 import os
@@ -22,6 +23,11 @@ USER = os.environ.get("ARCHIVE_USER") or os.environ.get("GITHUB_REPOSITORY_OWNER
 BUCKET = os.environ.get("ARCHIVE_BUCKET", "")
 EXCLUDE = {x.strip() for x in os.environ.get("ARCHIVE_EXCLUDE", "").split(",") if x.strip()}
 GH_TOKEN = os.environ.get("GH_TOKEN", "")
+# a personal token that can read private repositories; without it only public ones are saved
+OWNER_TOKEN = os.environ.get("ARCHIVE_GH_TOKEN", "")
+STATUS = os.environ.get("ARCHIVE_STATUS", "")           # where to write the report shown on the site
+LIMIT_GB = float(os.environ.get("ARCHIVE_LIMIT_GB") or 100)   # free private storage; Hugging Face has no quota API
+RUN_URL = os.environ.get("ARCHIVE_RUN_URL", "")
 
 
 def log(*a):
@@ -30,9 +36,11 @@ def log(*a):
 
 def request(url, accept="application/vnd.github+json"):
     headers = {"Accept": accept, "User-Agent": "git-mirror-archive"}
-    if GH_TOKEN and url.startswith("https://api.github.com/"):
-        headers["Authorization"] = f"Bearer {GH_TOKEN}"
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120)
+    req = urllib.request.Request(url, headers=headers)
+    token = OWNER_TOKEN or GH_TOKEN
+    if token and url.startswith("https://api.github.com/"):
+        req.add_unredirected_header("Authorization", f"Bearer {token}")   # never passed on to the file host
+    return urllib.request.urlopen(req, timeout=120)
 
 
 def pages(path):
@@ -54,7 +62,12 @@ def download(url, dest):
 
 
 def git(*a):
-    p = subprocess.run(["git", *a], capture_output=True, text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if OWNER_TOKEN:   # passed through the environment so it is never in a command line or a saved config
+        basic = base64.b64encode(f"x-access-token:{OWNER_TOKEN}".encode()).decode()
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
+                   GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}")
+    p = subprocess.run(["git", *a], capture_output=True, text=True, env=env)
     if p.returncode:
         raise RuntimeError(f"git {a[0]} failed: {p.stderr[-300:]}")
     return p.stdout
@@ -121,7 +134,7 @@ def archive_assets(repo, releases, bucket, have, tmp):
             if rel in have:
                 continue
             local = os.path.join(tmp, "asset")
-            download(asset["browser_download_url"], local)
+            download(asset["url"] if repo.get("private") else asset["browser_download_url"], local)
             bucket.add(local, f"{USER}/{repo['name']}/{rel}")
             added += 1
     return added
@@ -135,24 +148,80 @@ class Bucket:
     def is_private(self):
         return self.api.bucket_info(self.id).private is True
 
+    def totals(self):
+        info = self.api.bucket_info(self.id)
+        return info.size, info.total_files
+
     def files(self, prefix):
-        return {f.path[len(prefix):] for f in self.api.list_bucket_tree(self.id, prefix=prefix.rstrip("/"), recursive=True)
+        return {f.path[len(prefix):]: f.size for f in self.api.list_bucket_tree(self.id, prefix=prefix.rstrip("/"), recursive=True)
                 if f.type == "file" and f.path.startswith(prefix)}
 
     def add(self, source, dest):
         self.api.batch_bucket_files(self.id, add=[(source, dest)])
 
 
+def describe(name, files, failed):
+    """What is stored for one repository."""
+    bundles = [p for p in files if p.startswith("bundles/")]
+    return {"name": name, "bytes": sum(files.values()), "bundles": len(bundles),
+            "details": sum(p.startswith("metadata/") for p in files), "assets": sum(p.startswith("releases/") for p in files),
+            "last": max((p.split("/")[1][:10] for p in bundles), default=""), "failed": failed}
+
+
+def write_status(bucket, repos, saved, failed, note=""):
+    """The report for the site. It is public, so: no error text, and only a count for removed repositories."""
+    if not STATUS:
+        return
+    try:
+        with open(STATUS, encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        old = {}
+    now = int(datetime.now(timezone.utc).timestamp())
+    report = {**old, "updated": now, "ok": not (failed or note), "limit_bytes": int(LIMIT_GB * 1000**3)}
+    try:
+        report["bytes"], report["files"] = bucket.totals()
+        if repos:
+            stored = {p.split("/")[0] for p in bucket.files(f"{USER}/")}
+            report["removed"] = len(stored - {r["name"] for r in repos} - EXCLUDE)
+            report["repos"] = [describe(r["name"], bucket.files(f"{USER}/{r['name']}/"), r["name"] in failed)
+                               for r in repos if not r.get("private")]
+            report["private"] = sum(bool(r.get("private")) for r in repos)
+    except Exception as e:
+        log(f"::warning title=backup report::{type(e).__name__}: {e}")
+    run_info = {"ts": now, "ok": report["ok"], "saved": saved, "failed": sorted(failed), "bytes": report.get("bytes", 0), "url": RUN_URL, "note": note}
+    report["runs"] = ([run_info] + old.get("runs", []))[:90]
+    with open(STATUS, "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+
+
 def run(bucket):
+    try:
+        return backup(bucket)
+    except Exception:
+        write_status(bucket, [], 0, [], "The run stopped before finishing")
+        raise
+
+
+def backup(bucket):
     # a public bucket would keep serving whatever was removed from GitHub, including leaked secrets
     if not bucket.is_private():
         log(f"::error::{BUCKET} is not private. Nothing was uploaded.")
+        write_status(bucket, [], 0, [], "The bucket was not private, so nothing was uploaded")
         return 1
-    repos = [r for r in pages(f"/users/{USER}/repos?type=owner") if r["name"] not in EXCLUDE and not r.get("private")]
+    if OWNER_TOKEN:
+        found = [r for r in pages("/user/repos?affiliation=owner&visibility=all") if r["owner"]["login"].lower() == USER.lower()]
+    else:
+        found = [r for r in pages(f"/users/{USER}/repos?type=owner") if not r.get("private")]
+    repos = [r for r in found if r["name"] not in EXCLUDE]
     log(f"{len(repos)} repositories (excluding {sorted(EXCLUDE)})")
-    failed = 0
+    failed, saved, hidden = [], 0, 0
     for repo in repos:
         name = repo["name"]
+        # logs and the report are public: a private repository is only ever a number there
+        if repo.get("private"):
+            hidden += 1
+        label = f"private repository {hidden}" if repo.get("private") else name
         try:
             have = bucket.files(f"{USER}/{name}/")
             with tempfile.TemporaryDirectory() as tmp:
@@ -160,11 +229,13 @@ def run(bucket):
                 code = archive_code(repo, bucket, have, tmp)
                 meta = archive_metadata(repo, releases, bucket, have)
                 assets = archive_assets(repo, releases, bucket, have, tmp)
-            log(f"  {name:<32} code {'saved' if code else 'unchanged'}, details {'saved' if meta else 'unchanged'}, {assets} new release files")
+            saved += code + meta + assets
+            log(f"  {label:<32} code {'saved' if code else 'unchanged'}, details {'saved' if meta else 'unchanged'}, {assets} new release files")
         except Exception as e:   # one broken repository must not stop the others
-            failed += 1
-            log(f"::warning title=archive {name}::{type(e).__name__}: {e}")
-    log(f"done: {len(repos) - failed} archived, {failed} failed")
+            failed.append(label)
+            log(f"::warning title=archive {label}::{type(e).__name__}" + ("" if repo.get("private") else f": {e}"))
+    log(f"done: {len(repos) - len(failed)} archived, {len(failed)} failed")
+    write_status(bucket, repos, saved, failed)
     return 1 if failed else 0
 
 

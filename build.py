@@ -530,7 +530,7 @@ def theme_options(themes):
 def github_link(path):
     """The GitHub page that corresponds to a page of the mirror."""
     parts = path.strip("/").split("/")
-    if not parts[0] or parts[0] in ("~repos", "404.html"):
+    if not parts[0] or parts[0] in ("~repos", "~backups", "404.html"):
         return f"https://github.com/{q(USER)}" + ("?tab=repositories" if parts[0] == "~repos" else "")
     url, rest, ref = f"https://github.com/{q(USER)}/{q(parts[0])}", parts[1:], "HEAD"
     if len(rest) > 1 and rest[0] == "branch":
@@ -613,6 +613,8 @@ def page_about(path):
     parts = path.strip("/").split("/")
     if not parts[0]:
         return f"{USER}'s profile and public repositories"
+    if parts[0] == "~backups":
+        return f"Backup status of {USER}'s repositories"
     if parts[0] == "~repos":
         return f"All of {USER}'s public repositories"
     repo, kind, rest = f"{USER}/{parts[0]}", (parts[1] if len(parts) > 1 else ""), "/".join(parts[2:])
@@ -651,7 +653,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
     plain_desc = desc or page_about(path)
     desc = esc(plain_desc)
     repo = path.strip("/").split("/")[0]
-    if repo in ("~repos", "404.html"):
+    if repo in ("~repos", "~backups", "404.html"):
         repo = ""
     og, embed = f"{base}/icon-512.png", ""
     if path != "/404.html":
@@ -1748,7 +1750,59 @@ def feed_xml(base, names, commits, now):
             f'<author><name>{esc(USER)}</name></author>{body}</feed>')
 
 
-def home_page(repos, profile, built_at, extras=None, commits=()):
+def fetch_backup_status():
+    """The report archive.py publishes on the "status" branch. None when backups are not set up."""
+    path = os.path.join(CACHE, "backup.json")
+    try:
+        found = api(f"/repos/{SELF_REPO}/contents/archive.json?ref=status")
+        data = json.loads(base64.b64decode(found["content"]))
+        write(path, json.dumps(data))
+        return data
+    except Exception:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return None
+
+
+def backups_html(b, mirrored, now):
+    used, limit = b.get("bytes", 0), b.get("limit_bytes") or 1
+    percent = min(100.0, used * 100 / limit)
+    repos = b.get("repos") or []
+    runs = b.get("runs") or []
+    stale = now - b["updated"] > 2 * 86400
+    state = ('<span class="badge warn">Out of date</span>' if stale else
+             '<span class="badge ok">Healthy</span>' if b.get("ok") else '<span class="badge warn">Needs attention</span>')
+    stat = lambda label, value: f'<div class="card bstat"><span class="mu">{label}</span><b>{value}</b></div>'
+    top = "".join((stat("Last backup", timetag(b["updated"])), stat("Repositories", len(repos) + b.get("private", 0)), stat("Private (names hidden)", b.get("private", 0)), stat("Files stored", b.get("files", 0)),
+                   stat("Used", human_size(used)), stat("Left", human_size(max(limit - used, 0))), stat("Removed, still kept", b.get("removed", 0))))
+    meter = (f'<section class="card"><h3>Storage {state}</h3><meter min="0" max="100" value="{percent:.2f}" class="bmeter"></meter>'
+             f'<p class="mu">{human_size(used)} of {human_size(limit)} ({percent:.2f}%). The limit is the plan\'s stated figure, not read from Hugging Face.</p></section>')
+    rows = ""
+    for r in sorted(repos, key=lambda r: -r["bytes"]):
+        name = f'<a class="rn2" href="/{q(r["name"])}/"><span>{esc(r["name"])}</span></a>' if r["name"] in mirrored else f'<span class="rn2"><span>{esc(r["name"])}</span></span>'
+        mark = '<span class="badge warn">Failed</span>' if r.get("failed") else ""
+        rows += (f'<div class="rr">{name}{mark}<span class="bmore mu">{r["bundles"]} code {"copy" if r["bundles"] == 1 else "copies"}'
+                 + f' · {plural(r["details"], "detail snapshot")} · {plural(r["assets"], "release file")} · last change {esc(r["last"] or "never")}</span>'
+                 f'<b>{human_size(r["bytes"])}</b></div>')
+
+    def run_row(r):
+        what = r.get("note") or (f'Failed: {", ".join(r["failed"])}' if r.get("failed") else f'{plural(r.get("saved", 0), "new file")}')
+        link = f'<a href="{esc(r["url"])}" rel="noopener">Log</a>' if str(r.get("url", "")).startswith("https://") else ""
+        return (f'<div class="rr"><span class="badge {"ok" if r["ok"] else "warn"}">{"OK" if r["ok"] else "Incident"}</span>'
+                f'<span class="bmore">{esc(what)}</span><span class="mu">{timetag(r["ts"])} · {human_size(r.get("bytes", 0))}</span>{link}</div>')
+
+    incidents = [r for r in runs if not r["ok"]]
+    section = lambda title, body, empty: f'<h2 class="sec">{title}</h2><div class="ftable blist">{body or f"<div class=empty>{empty}</div>"}</div>'
+    about = ('<section class="card"><h3>How it works</h3><p>Every 6 hours each repository (except excluded ones) is saved to a private '
+             'Hugging Face bucket: full history as a git bundle, issues and release notes, and release files. Copies are only ever added. '
+             'To restore, run <code>python restore.py name</code>.</p></section>')
+    return (f'<div class="bgrid">{top}</div>{meter}{section("Incidents", "".join(map(run_row, incidents)), "No incidents recorded.")}'
+            f'{section("Repositories", rows, "Nothing stored yet.")}{section("Recent runs", "".join(map(run_row, runs[:30])), "No runs yet.")}{about}')
+
+
+def home_page(repos, profile, built_at, extras=None, commits=(), backup=None):
     extras = extras or {}
     rows = []
     for m in repos:
@@ -1795,6 +1849,8 @@ def home_page(repos, profile, built_at, extras=None, commits=()):
                   f'{render_markdown(extras["readme"], USER, "HEAD", "", set(), set())}</article></section>')
     def tabs(active):
         links = (("overview", "/", "repo", "Overview", ""), ("repos", "/~repos/", "folder", "Repositories", f"<em>{len(repos)}</em>"))
+        if backup:
+            links += (("backups", "/~backups/", "box", "Backups", ""),)
         return '<nav class="htabs" aria-label="Home"><div class="wrap tabs">' + "".join(
             f'<a class="tab{" on" if k == active else ""}" href="{h}">{icon(ic)}<span>{label}</span>{count}</a>' for k, h, ic, label, count in links) + "</div></nav>"
 
@@ -1813,7 +1869,9 @@ def home_page(repos, profile, built_at, extras=None, commits=()):
 {synced}</div>"""
     # "~" cannot appear in a repository name, so /~repos/ never collides with one
     return (layout(f"{USER} · git", overview, path="/", cls="p-home"),
-            layout(f"Repositories · {USER}", listing, path="/~repos/", cls="p-home"))
+            layout(f"Repositories · {USER}", listing, path="/~repos/", cls="p-home"),
+            layout(f"Backups · {USER}", f'{tabs("backups")}<div class="wrap"><div class="col">{backups_html(backup, {m["name"] for m in repos}, built_at)}{synced}</div></div>',
+                   path="/~backups/", cls="p-home") if backup else "")
 
 
 def main():
@@ -1900,9 +1958,12 @@ def main():
     stars = sum(r.get("stargazers_count", 0) for r in built)
     CARDS[""] = save_card("", "Git mirror", profile.get("name") or USER, profile.get("bio") or "",
                           "  ·  ".join((f"@{USER}", f"{len(built)} {'repository' if len(built) == 1 else 'repositories'}", plural(stars, "star"))))
-    overview, listing = home_page(built, profile, now, fetch_home_extras(), recent_commits([m["name"] for m in built], profile))
+    overview, listing, backups = home_page(built, profile, now, fetch_home_extras(), recent_commits([m["name"] for m in built], profile),
+                                           fetch_backup_status())
     write(os.path.join(SITE, "index.html"), overview)
     write(page_file("/~repos/"), listing)
+    if backups:
+        write(page_file("/~backups/"), backups)
     names = [m["name"] for m in built]
     write(os.path.join(SITE, "feed.xml"), feed_xml(base, names, recent_commits(names, profile, 30), now))
     write(os.path.join(SITE, "404.html"), layout("Not found · git", '<div class="wrap"><div class="empty big"><h1>404</h1><p>That page does not exist in the mirror.</p><p><a class="btn pri" href="/~repos/">Browse repositories</a></p></div></div>', path="/404.html", noindex=True))

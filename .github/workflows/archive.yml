@@ -5,11 +5,11 @@ name: Archive repositories
 # Publishers). The site build does not depend on it.
 on:
   schedule:
-    - cron: '41 20 * * *'        # once a day
+    - cron: '41 */6 * * *'       # every 6 hours; only what changed is uploaded
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write               # only to publish the report on the "status" branch
   id-token: write                # proves to Hugging Face which workflow is asking
   issues: write
   actions: write                 # only used by the keep-alive step
@@ -46,11 +46,28 @@ jobs:
         if: steps.setup.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          ARCHIVE_GH_TOKEN: ${{ secrets.ARCHIVE_GH_TOKEN }}   # optional: includes private repositories
           HF_OIDC_RESOURCE: buckets/${{ env.ARCHIVE_BUCKET }}
+          ARCHIVE_LIMIT_GB: ${{ vars.ARCHIVE_LIMIT_GB }}
+          ARCHIVE_STATUS: ${{ runner.temp }}/archive.json
+          ARCHIVE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # earlier runs, so the report keeps its history
+          if git fetch -q --depth 1 origin status 2>/dev/null; then git show FETCH_HEAD:archive.json > "$ARCHIVE_STATUS" || true; fi
           pip install -r requirements-archive.txt
-          env -u GH_TOKEN -u HF_OIDC_RESOURCE python tests/test_archive.py
+          env -u GH_TOKEN -u ARCHIVE_GH_TOKEN -u HF_OIDC_RESOURCE python tests/test_archive.py
           python archive.py
+
+      # The Backups tab on the site reads this. One commit, replaced each run, on a branch of its own.
+      - name: Publish the report
+        if: always() && steps.setup.outputs.on == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          [ -f "$RUNNER_TEMP/archive.json" ] || exit 0
+          dir=$(mktemp -d); cp "$RUNNER_TEMP/archive.json" "$dir/"
+          git -C "$dir" init -q -b status
+          git -C "$dir" add archive.json
+          git -C "$dir" -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Backup report"
+          git -C "$dir" push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" status
 
       # One open issue while archiving fails, closed when it works again.
       - name: Open or close the failure issue
