@@ -547,16 +547,27 @@ def themes_page(themes):
                 for k, v in t["colors"].items())
             every = "\n".join(f"--{k}: {v};" for k, v in t["colors"].items())
             out += (f'<section class="card theme" id="{esc(t["id"])}"><h3>{esc(t["name"])} <span class="mu">{esc(t["id"])} · {esc(t["scheme"])}</span>'
-                    f'<button type="button" class="sw all" data-copy="{esc(every)}">Copy all</button></h3><div class="swatches">{swatches}</div></section>')
+                    f'<button type="button" class="sw all" data-copy="{esc(every)}">Copy all</button>'
+                    f'<button type="button" class="sw apply" data-theme-set="{esc(t["id"])}" aria-pressed="false">Apply</button></h3><div class="swatches">{swatches}</div></section>')
     return layout("Themes · git", f'<div class="wrap"><div class="col">{out}</div></div>', path="/~themes/", cls="p-refs")
 
 
+def theme_dots(t):
+    return "".join(f'<i style="background:{esc(t["colors"][k])}"></i>' for k in ("bg", "ac"))
+
+
 def theme_options(themes):
+    """The theme picker's buttons, grouped, each with its background and accent color."""
+    def button(value, name, dots):
+        return f'<button type="button" data-theme-set="{esc(value)}" aria-pressed="false">{dots}<span>{esc(name)}</span></button>'
+
     groups = {}
     for t in themes:
-        groups.setdefault(t.get("group", "Other"), []).append(f'<option value="{esc(t["id"])}">{esc(t["name"])}</option>')
-    return '<option value="auto">Follow system</option>' + "".join(
-        f'<optgroup label="{esc(g)}">{"".join(o)}</optgroup>' for g, o in groups.items())
+        groups.setdefault(t.get("group", "Other"), []).append(button(t["id"], t["name"], theme_dots(t)))
+    by = {t["id"]: t for t in themes}
+    auto = "".join(f'<i style="background:{esc(by[i]["colors"]["bg"])}"></i>' for i in ("rosepine", "rosepine-dawn") if i in by)
+    return button("auto", "Follow system", auto) + "".join(
+        f'<p>{esc(g)}</p>{"".join(o)}' for g, o in groups.items()) + '<a href="/~themes/">All color codes</a>'
 
 
 def github_link(path):
@@ -736,7 +747,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
 <a class="brand" href="/"><img src="/icon.svg" width="26" height="26" alt=""><span>{esc(USER)}<em>/git</em></span></a>
 <form class="search" role="search" onsubmit="return false"><span class="si">{icon('search')}</span><input id="q" type="search" placeholder="Search repos and files…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search repositories and files"><kbd>/</kbd><div id="results" hidden></div></form>
 <a class="nbtn" href="https://github.com/{esc(USER)}" rel="noopener" title="GitHub profile" aria-label="GitHub profile">{icon('github')}<span>GitHub</span></a>
-<label class="nbtn themes" title="Theme">{icon('palette')}<select id="theme" aria-label="Theme">{theme_options(CFG["themes"])}</select></label>
+<details class="themes" id="themes"><summary class="nbtn" title="Theme" aria-label="Theme">{icon('palette')}</summary><div class="tpanel">{theme_options(CFG["themes"])}</div></details>
 <button class="nbtn" id="install" type="button" title="Install app" aria-label="Install app" hidden>{icon('download')}<span>Install</span></button>
 <button class="nbtn" id="share" type="button" title="Share" aria-label="Share">{icon('share')}</button>
 </div></header>

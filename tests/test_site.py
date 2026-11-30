@@ -168,7 +168,10 @@ with sync_playwright() as p:
         page.locator(".cal i").nth(3).click()
         check("on 2026" in page.inner_text(".caltip"), f"{width}px graph shows a day's count")
 
-        page.select_option("#theme", "latte")
+        page.click("#themes > summary"); page.click('#themes [data-theme-set="latte"]')
+        check(page.evaluate("document.documentElement.dataset.theme") == "latte", f"{width}px theme picker applies")
+        page.keyboard.press("Escape")
+        check(not page.evaluate("document.querySelector('#themes').open"), f"{width}px theme picker closes")
         page.goto(URL + "demo/")
         check(page.evaluate("document.documentElement.dataset.theme") == "latte", f"{width}px theme is remembered")
         check(page.locator(".copybtn").count() >= 1 and page.locator(".toc").count() == 1 and page.locator(".alert.tip").count() == 1,

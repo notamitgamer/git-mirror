@@ -258,17 +258,29 @@
   top_.addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
   /* ───── theme picker ───── */
-  const picker = $('#theme');
   function paintTheme() {
     const bar = $('meta[name="theme-color"]');
     if (bar) bar.content = getComputedStyle(document.documentElement).getPropertyValue('--bg2').trim();
   }
-  picker.value = document.documentElement.dataset.theme || $('meta[name="themes"]').content.split(',')[0];
-  picker.addEventListener('change', () => {
-    document.documentElement.dataset.theme = picker.value;
-    try { localStorage.setItem('theme', picker.value); } catch {}
-    paintTheme();
+  function markTheme() {
+    const now = document.documentElement.dataset.theme || $('meta[name="themes"]').content.split(',')[0];
+    $$('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === now)));
+  }
+  document.addEventListener('click', (e) => {
+    const menu = $('#themes'), pick = e.target.closest('[data-theme-set]');
+    if (pick) {
+      document.documentElement.dataset.theme = pick.dataset.themeSet;
+      try { localStorage.setItem('theme', pick.dataset.themeSet); } catch {}
+      paintTheme(); markTheme();
+    }
+    if (menu.open && (!menu.contains(e.target) || e.target.closest('a'))) menu.open = false;
   });
+  document.addEventListener('keydown', (e) => {
+    const menu = $('#themes');
+    if (e.key === 'Escape' && menu.open) { menu.open = false; $('summary', menu).focus(); }
+  });
+  $('#themes').addEventListener('toggle', markTheme);
+  markTheme();
   paintTheme();
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', paintTheme);
 
@@ -339,7 +351,7 @@
   /* ───── init per page ───── */
   function init() {
     window.__cur = location.pathname + location.search;
-    times(document); homeList(); applyHash(); observeLinks(); onScroll(); stale(); tabEdges(); itemFilter(); copyButtons(); applyWrap();
+    times(document); homeList(); applyHash(); observeLinks(); onScroll(); stale(); tabEdges(); itemFilter(); copyButtons(); applyWrap(); markTheme();
   }
   history.replaceState({ y: 0 }, '');
   init();
