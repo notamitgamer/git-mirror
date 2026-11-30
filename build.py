@@ -711,7 +711,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
 {main}
 </main>
 <footer class="foot"><div class="wrap">
-<span>Static mirror of <a href="https://github.com/{esc(USER)}" rel="noopener">@{esc(USER)}</a>&rsquo;s public repositories</span>
+<span><a href="https://github.com/{esc(USER)}" rel="noopener">@{esc(USER)}</a>&rsquo;s public repositories, {'mirrored and <a href="/~backups/">backed up</a>' if CFG.get("backups") else "mirrored from GitHub"}</span>
 <span><a href="https://github.com/{esc(SELF_REPO)}" rel="noopener">Source</a> · <a href="/feed.xml" data-nopjax>Feed</a> · <a href="/last_commit" data-nopjax>Build info</a></span>
 </div></footer>
 <div id="stale" class="offline" role="status" hidden></div>
