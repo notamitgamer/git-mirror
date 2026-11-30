@@ -534,6 +534,10 @@ def themes_page(themes):
     for t in themes:
         groups.setdefault(t.get("group", "Other"), []).append(t)
     out = '<h1 class="th-title">Themes</h1><p class="mu">Every color used by this site. Tap a color to copy its code.</p>'
+    out += '<nav class="jump card" aria-label="Jump to a theme">' + "".join(
+        f'<div><span class="mu">{esc(g)}</span>' + "".join(
+            f'<a href="#{esc(t["id"])}"><i style="background:{esc(t["colors"]["bg"])}"></i><i style="background:{esc(t["colors"]["ac"])}"></i>{esc(t["name"])}</a>'
+            for t in items) + "</div>" for g, items in groups.items()) + "</nav>"
     for group, items in groups.items():
         out += f'<h2 class="sec">{esc(group)} <em>{len(items)}</em></h2>'
         for t in items:

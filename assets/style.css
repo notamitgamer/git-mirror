@@ -441,3 +441,8 @@ input::placeholder { letter-spacing: -.06em; }
 .sw span { display: flex; flex-direction: column; min-width: 0; } .sw b { font: 600 12px var(--mono); } .sw small { font-size: 10px; color: var(--mu); }
 .sw.all { margin-left: auto; padding: 2px 10px; font-size: 12px; }
 .sw.done { border-color: var(--ok); } .sw.done b::after { content: " ✓"; color: var(--ok); } .sw.all.done::after { content: "✓"; color: var(--ok); }
+.jump { display: flex; flex-direction: column; gap: 10px; padding: 10px; margin-top: 12px; }
+.jump div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .jump div > span { width: 100%; font-size: 12px; }
+.jump a { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--bd); border-radius: var(--r); font-size: 12px; color: var(--tx); }
+.jump i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--bd); }
+.theme { scroll-margin-top: calc(var(--nav) + env(safe-area-inset-top) + 8px); }
