@@ -20,6 +20,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1790,7 +1791,7 @@ def backups_html(b, mirrored, now):
     top = "".join((stat("Last backup", timetag(b["updated"])), stat("Repositories", len(repos) + b.get("private", 0)), stat("Private (names hidden)", b.get("private", 0)), stat("Files stored", b.get("files", 0)),
                    stat("Used", human_size(used)), stat("Left", human_size(max(limit - used, 0))), stat("Removed, still kept", b.get("removed", 0))))
     meter = (f'<section class="card bpad"><h3>Storage {state}</h3><meter min="0" max="100" value="{percent:.2f}" class="bmeter"></meter>'
-             f'<p class="mu">{human_size(used)} of {human_size(limit)} ({percent:.2f}%). The limit is the plan\'s stated figure, not read from Hugging Face.</p></section>')
+             f'<p class="mu">{human_size(used)} of {human_size(limit)} ({percent:.2f}%).</p></section>')
     rows = ""
     for r in sorted(repos, key=lambda r: -r["bytes"]):
         name = f'<a class="bw" href="/{q(r["name"])}/backup/"><span>{esc(r["name"])}</span></a>' if r["name"] in mirrored else f'<span class="bw">{esc(r["name"])}</span>'
@@ -1808,7 +1809,7 @@ def backups_html(b, mirrored, now):
     incidents = [r for r in runs if not r["ok"]]
     section = lambda title, body, empty: f'<h2 class="sec">{title}</h2><div class="ftable blist">{body or f"<div class=empty>{empty}</div>"}</div>'
     about = ('<section class="card bpad"><h3>How it works</h3><p>Every 6 hours each repository (except excluded ones) is saved to a private '
-             'Hugging Face bucket: full history as a git bundle, issues and release notes, and release files. Copies are only ever added. '
+             'storage bucket: full history as a git bundle, issues and release notes, and release files. Copies are only ever added. '
              'To restore, run <code>python restore.py name</code>.</p></section>')
     return (f'<div class="bgrid">{top}</div>{meter}{section("Incidents", "".join(map(run_row, incidents)), "No incidents recorded.")}'
             f'{section("Repositories", rows, "Nothing stored yet.")}{section("Recent runs", "".join(map(run_row, runs[:30])), "No runs yet.")}{about}')
@@ -1817,7 +1818,6 @@ def backups_html(b, mirrored, now):
 def repo_backup_html(name, entry):
     """Everything stored for one repository, with the commands to get it back."""
     bucket, user = entry["bucket"], entry["user"]
-    base = f"hf://buckets/{bucket}/{user}/{name}"
     paths = entry.get("paths") or []
     bundles = sorted((p for p in paths if p[0].startswith("bundles/")), reverse=True)
     dates = sorted(p[0].split("/")[1][:10] for p in bundles)
@@ -1828,12 +1828,12 @@ def repo_backup_html(name, entry):
 
     env = "" if bucket == "notamitgamer/git-archive" else f"ARCHIVE_BUCKET={bucket} "
     cmds = command("1. Set up once", "git clone https://github.com/" + SELF_REPO + " && cd " + SELF_REPO.split("/")[-1]
-                   + " && pip install -r requirements-archive.txt && hf auth login")
+                   + " && pip install -r requirements-archive.txt && python restore.py login")
     cmds += command("Clone the newest copy", f"{env}python restore.py {name}")
     if dates:
         cmds += command("Clone the newest copy made on or before a date", f"{env}python restore.py {name} {dates[-1]}")
-    cmds += command("List every stored file", f"hf buckets ls {bucket}/{user}/{name} -R -h")
-    cmds += command("Download everything stored for this repository", f"hf buckets sync {base} ./{name}-backup")
+    cmds += command("List every stored file", f"{env}python restore.py files {name}")
+    cmds += command("Download everything stored for this repository", f"{env}python restore.py download {name}")
     stat = lambda label, value: f'<div class="card bstat"><span class="mu">{label}</span><b>{value}</b></div>'
     total = sum(size for _, size in paths)
     kinds = {k: [p for p in paths if p[0].startswith(k + "/")] for k in ("bundles", "metadata", "releases")}
@@ -1845,7 +1845,7 @@ def repo_backup_html(name, entry):
         rows = ""
         for path, size in sorted(items, reverse=True):
             file = path.split("/")[-1]
-            get = f"hf buckets cp {base}/{path} {file}"
+            get = f"{env}python restore.py get {name} {shlex.quote(path)}"
             if kind == "bundles":
                 get += f" && git clone {file} {name}-{file[:10]}"
             label = file[:10] if kind != "releases" else "/".join(path.split("/")[1:])
@@ -1854,7 +1854,7 @@ def repo_backup_html(name, entry):
                      f'<button type="button" class="ib" data-copy="{esc(get)}" aria-label="Copy command">{icon("copy")}{icon("check", "ck")}</button></div></div>')
         size = human_size(sum(s for _, s in items))
         sections += f'<h2 class="sec">{titles[kind]} <em>{len(items)} · {size}</em></h2><div class="ftable">{rows or "<div class=empty>None.</div>"}</div>'
-    note = ('<p class="mu">The bucket is private, so these commands work only for its owner. A new copy is added only when something changed, '
+    note = ('<p class="mu">The storage is private, so these commands work only for its owner. A new copy is added only when something changed, '
             'and none is deleted. See <a href="/~backups/">all backups and runs</a>.</p>')
     return f'<section class="card bpad bcmds"><h3>Get it back</h3>{cmds}</section>{note}<div class="bgrid">{top}</div>{sections}'
 
