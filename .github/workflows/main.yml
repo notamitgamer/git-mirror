@@ -51,7 +51,12 @@ jobs:
         if: steps.tested.outputs.cache-hit != 'true'
         run: |
           pip install -r tests/requirements.txt
-          python -m playwright install --with-deps chromium
+          # The system-package step can fail when the runner's apt mirror is briefly unavailable, so try three times.
+          for try in 1 2 3; do
+            python -m playwright install --with-deps chromium && break
+            [ "$try" = 3 ] && exit 1
+            sleep 30
+          done
           python tests/test_site.py
           echo "${{ github.sha }}" > .tested
 
@@ -151,7 +156,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Mirror build is failing"
-          number=$(gh issue list --state open --author "app/github-actions" --json number,title -q ".[] | select(.title==\"$title\") | .number" | head -n1)
+          number=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" -q ".[] | select(.title==\"$title\" and .user.login==\"github-actions[bot]\") | .number" | head -n1)
           if [ "$FAILED" = true ] && [ -z "$number" ]; then
             gh issue create --title "$title" --body "@${{ github.repository_owner }} the mirror did not update. The last good site is still online. First failing run: $RUN"
           elif [ "$OK" = true ] && [ -n "$number" ]; then
