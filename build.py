@@ -754,7 +754,7 @@ def layout(title, main, *, path="/", desc="", cls="", noindex=False, buttons=())
 <main id="main" class="{esc(cls)}">
 {main}
 </main>
-<footer class="foot"><div class="wrap">
+<footer class="foot"><div class="sig" aria-hidden="true"></div><div class="wrap">
 <span><a href="https://github.com/{esc(USER)}" rel="noopener">@{esc(USER)}</a>&rsquo;s public repositories, {'mirrored and <a href="/~backups/">backed up</a>' if CFG.get("backups") else "mirrored from GitHub"}</span>
 <span><a href="https://github.com/{esc(SELF_REPO)}" rel="noopener">Source</a> · <a href="/~themes/">Themes</a> · <a href="/feed.xml" data-nopjax>Feed</a> · <a href="/last_commit" data-nopjax>Build info</a></span>
 </div></footer>

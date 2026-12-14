@@ -453,3 +453,4 @@ input::placeholder { letter-spacing: -.06em; }
 .tpanel i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--bd); }
 .tpanel button span { flex: 1; } .tpanel button[aria-pressed="true"] { background: var(--bg3); } .tpanel button[aria-pressed="true"]::after { content: "✓"; color: var(--ac); }
 .sw.apply { padding: 2px 10px; font-size: 12px; } .sw.apply[aria-pressed="true"] { border-color: var(--ac); color: var(--ac); }
+.foot .sig { width: min(100% - 2rem, 600px); aspect-ratio: 600 / 84; margin: 0 auto 12px; background: var(--mu); -webkit-mask: url('amit-mark.svg') center / contain no-repeat; mask: url('amit-mark.svg') center / contain no-repeat; }
