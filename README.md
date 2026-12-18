@@ -28,7 +28,7 @@ Live at **https://git.amit.is-a.dev** · Jump to [using the site](#using-the-sit
 * **Issues and pull requests,** with comments and reviews, as they were at build time.
 * A small link preview card per repository in the site's theme, with buttons on Discord ([component embeds](https://docs.discord.com/developers/link-previews/component-embeds),
   no bot needed). Cards use the default theme.
-* Search, 15 themes, install as an app, offline reading and an Atom feed.
+* Search, 16 themes, install as an app, offline reading and an Atom feed.
 
 ## Using the site
 
@@ -71,7 +71,7 @@ and an `Authorization: Bearer <token>` header (fine-grained token, this reposito
 
 ## Front end
 
-* **Themes:** Noir Pink (default), GitHub Dark and Light, Rosé Pine (with Moon and Dawn), Catppuccin (Mocha,
+* **Themes:** Noir Pink (default), Sharp Dark (blocky, square corners), GitHub Dark and Light, Rosé Pine (with Moon and Dawn), Catppuccin (Mocha,
   Macchiato, Frappé, Latte), Tokyo Night, Nord, two colour-blind friendly themes, High contrast and "Follow system".
   Add one in `assets/themes.json`. Every color is listed on the site's `/~themes/` page. Noto Sans (UI) and JetBrains Mono (code), served from the site; no frameworks.
 * **Instant navigation:** links are prefetched and pages swap in place, while back/forward, new tab and
